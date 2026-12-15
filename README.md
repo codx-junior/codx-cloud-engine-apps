@@ -56,28 +56,28 @@ apps/<id>/
 
 ## Use from codx-cloud-engine
 
-The engine reads `CJ_APP_REPOS`, a comma-separated list of local folders or git
-repositories:
+The official repository
+`https://github.com/codx-junior/codx-cloud-engine-apps.git` is installed by
+default in every engine and cannot be removed. `CJ_APP_REPOS` adds custom
+sources as a comma-separated list of local folders or git repositories:
 
 ```bash
-# official repository (also the default when CJ_APP_REPOS is unset)
-CJ_APP_REPOS=https://github.com/codx-junior/codx-cloud-engine-apps.git
-
-# a local checkout or a single app folder
+# a custom local checkout or a single app folder
 CJ_APP_REPOS=/srv/codx-cloud-engine-apps
 
 # a pinned branch/tag and a subfolder
 CJ_APP_REPOS=https://github.com/org/apps.git#v1.2.3::apps/my-app
 ```
 
-Operators can add or remove sources at runtime from **Dashboard › Apps** or the
+The official source is shown as `official` and cannot be removed. Custom
+sources can be added or removed at runtime from **Dashboard › Apps** or the
 admin API:
 
 ```http
 GET    /admin/app-repos
 POST   /admin/app-repos       {"spec": "...", "label": "..."}
 POST   /admin/app-repos/sync  {"force": false}
-DELETE /admin/app-repos/:id
+DELETE /admin/app-repos/:id   # custom sources only
 ```
 
 Repository apps are synchronised into the engine catalog. An app row that has
@@ -91,4 +91,3 @@ unless a sync explicitly uses `force`.
 - [Authoring apps](docs/AUTHORING.md)
 - [Versions and migrations](docs/MIGRATIONS.md)
 - [JSON schema](schema/app.schema.json)
-

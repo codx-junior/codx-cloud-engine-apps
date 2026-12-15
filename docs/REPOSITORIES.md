@@ -4,12 +4,16 @@
 
 ## Configuring sources
 
-`CJ_APP_REPOS` is a comma-separated list. Each entry is either a local folder or
-a git URL:
+The official repository
+`https://github.com/codx-junior/codx-cloud-engine-apps.git` is always present
+as the protected `official` source. It cannot be removed through the Apps page
+or the API.
+
+`CJ_APP_REPOS` adds custom sources as a comma-separated list. Each entry is
+either a local folder or a git URL:
 
 ```text
 /srv/codx-cloud-engine-apps
-https://github.com/codx-junior/codx-cloud-engine-apps.git
 https://github.com/org/apps.git#main
 https://github.com/org/apps.git#v1.2.3::apps/my-app
 ```
@@ -21,15 +25,20 @@ Source syntax:
   repository root, an `apps/` directory, or one app folder.
 - A local path may point directly at an app folder; no remote suffix is needed.
 
-If `CJ_APP_REPOS` is unset, the engine defaults to the official repository:
+The official source defaults to:
 
 ```text
 https://github.com/codx-junior/codx-cloud-engine-apps.git
 ```
 
-Set it to an empty value or `off` to disable repository sync. Remote sources
-are cloned into `var/app-repos/` and refreshed on startup and on an explicit
-sync. A failed refresh keeps the cached checkout and reports a warning.
+For air-gapped mirrors or tests, the engine can override that location with
+`CJ_APP_OFFICIAL_REPO`; it is still registered as the protected official
+source.
+
+An unset or empty `CJ_APP_REPOS` (or `off`) leaves only the official
+repository. Remote sources are cloned into `var/app-repos/` and refreshed on
+startup and on an explicit sync. A failed refresh keeps the cached checkout
+and reports a warning.
 
 ## Runtime catalog behaviour
 
@@ -60,7 +69,7 @@ reported in the Apps page and in `app_repos.last_error`.
 | --- | --- | --- |
 | `GET` | `/admin/app-repos` | List environment and operator sources with last sync status. |
 | `POST` | `/admin/app-repos` | Add a source (`spec`, optional `label`) and sync. |
-| `DELETE` | `/admin/app-repos/:id` | Remove a source; existing catalog rows stay. |
+| `DELETE` | `/admin/app-repos/:id` | Remove a custom source; the official source answers 409 and existing catalog rows stay. |
 | `POST` | `/admin/app-repos/sync` | Sync all sources; body accepts `force`, `update`, `refresh`. |
 
 `POST /admin/app-repos/sync` accepts:
@@ -91,4 +100,3 @@ files over qemu-guest-agent into `server_app_deployments`.
   migration files) are shipped, not arbitrary sibling assets.
 - Repository updates change new servers and rebuilds. Existing running servers
   keep their installed software until rebuilt or explicitly upgraded.
-
