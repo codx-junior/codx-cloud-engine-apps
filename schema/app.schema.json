@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/codx-junior/codx-cloud-engine-apps/schema/app.schema.json",
+  "title": "codx-cloud-engine app manifest",
+  "description": "The app.json format loaded by codx-cloud-engine from an app repository.",
+  "type": "object",
+  "required": ["id", "version", "name", "image"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "Manifest format version. The current engine supports format 1."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "Stable app identifier, immutable once servers use it."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this app definition."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,79}$"
+    },
+    "category": {
+      "type": "string",
+      "maxLength": 40,
+      "default": "Application"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "image": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Engine image name, for example ubuntu-24.04."
+    },
+    "port": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "cpus": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128,
+          "default": 2
+        },
+        "memory": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 4
+        },
+        "disk": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 10240,
+          "default": 40
+        }
+      }
+    },
+    "website": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "documentation": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 24,
+        "pattern": "^[a-z0-9][a-z0-9+#._-]{0,23}$"
+      }
+    },
+    "logo_url": {
+      "type": "string",
+      "maxLength": 500,
+      "pattern": "^(?:https?://|/)"
+    },
+    "install": {
+      "type": "string",
+      "default": "install.sh",
+      "description": "Relative path to the self-contained install shell body."
+    },
+    "migrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "script"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+          },
+          "script": {
+            "type": "string",
+            "description": "Relative path to a self-contained bash migration body."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  }
+}
+
