@@ -73,12 +73,27 @@ apps/<id>/
 | `postiz` | Marketing | Postiz social media scheduling across channels |
 | `bookstack` | Knowledge base | BookStack team wiki and documentation |
 | `umami` | Analytics | Umami privacy-first website analytics |
+| `mastodon` | Social media | Mastodon federated social network with PostgreSQL and Redis |
+| `peertube` | Social media | PeerTube federated video platform with PostgreSQL and Redis |
+| `linkstack` | Social media | LinkStack link-in-bio page builder |
+| `penpot` | Design | Penpot design and prototyping workspace |
+| `castopod` | Podcasting | Castopod podcast hosting with MySQL, Redis and federation |
+| `excalidraw` | Whiteboard | Excalidraw hand-drawn whiteboard and diagram editor |
+| `pocketbase` | Mobile backend | PocketBase SQLite backend with auth, storage and REST APIs |
+| `directus` | Mobile backend | Directus headless data platform with PostgreSQL |
+| `appsmith` | App builder | Appsmith low-code internal and mobile-friendly app builder |
+| `nocodb` | No-code database | NocoDB spreadsheet-style no-code database and API |
 
 The **entrepreneur** apps carry the `entrepreneur` tag so the portal can offer
 them as a business-ready catalog: online store, bookings, CRM, invoicing, email
 marketing, helpdesk, project management, time tracking, online courses,
 contracts/e-signatures, ERP, webshops, website builders, CMS, marketing
 automation, accounting, live chat, social scheduling, wikis and analytics.
+
+The social/content/mobile set adds self-hosted social networks, video and
+podcast publishing, design and whiteboard tools, and mobile app backends and
+builders. These apps carry the `social-media`, `content-creation` or
+`mobile-development` tags in addition to `entrepreneur` and `business`.
 
 ## Use from codx-cloud-engine
 
