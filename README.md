@@ -53,6 +53,32 @@ apps/<id>/
 | `docker` | Containers | Docker Engine only |
 | `postgresql` | Database | PostgreSQL with generated password and an `app` database |
 | `redis` | Database | Redis with generated `requirepass` on loopback |
+| `online-store` | E-commerce | WooCommerce store on WordPress, nginx, PHP-FPM and MariaDB |
+| `appointments` | Scheduling | Easy!Appointments booking site with MySQL |
+| `crm` | CRM | EspoCRM for leads, contacts, companies and pipeline |
+| `invoicing` | Finance | Invoice Ninja for invoices, quotes and client payments |
+| `email-marketing` | Marketing | Listmonk newsletter and campaign manager with PostgreSQL |
+| `helpdesk` | Support | FreeScout shared inbox and ticketing with MariaDB |
+| `project-management` | Project management | Vikunja projects, tasks and team lists on SQLite |
+| `time-tracking` | Time tracking | Kimai billable hours and timesheets with MySQL |
+| `online-courses` | Education | WordPress with Tutor LMS for courses and lessons |
+| `contracts` | Documents | DocuSeal contracts, forms and e-signatures on SQLite |
+| `odoo` | Business suite | Odoo ERP/CRM, sales, invoicing, inventory and website |
+| `prestashop` | E-commerce | PrestaShop storefront with MySQL and auto-install |
+| `nitropage` | Website builder | Nitropage visual drag-and-drop website builder |
+| `drupal` | CMS | Drupal enterprise CMS with MySQL |
+| `mautic` | Marketing | Mautic marketing automation, campaigns and lead nurturing |
+| `akaunting` | Finance | Akaunting accounting and bookkeeping |
+| `chatwoot` | Support | Chatwoot live chat, shared inbox and website widget |
+| `postiz` | Marketing | Postiz social media scheduling across channels |
+| `bookstack` | Knowledge base | BookStack team wiki and documentation |
+| `umami` | Analytics | Umami privacy-first website analytics |
+
+The **entrepreneur** apps carry the `entrepreneur` tag so the portal can offer
+them as a business-ready catalog: online store, bookings, CRM, invoicing, email
+marketing, helpdesk, project management, time tracking, online courses,
+contracts/e-signatures, ERP, webshops, website builders, CMS, marketing
+automation, accounting, live chat, social scheduling, wikis and analytics.
 
 ## Use from codx-cloud-engine
 
