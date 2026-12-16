@@ -32,6 +32,8 @@ Rules:
 - A migration script must stay inside the app folder and pass `bash -n`.
 - Migration files follow the same execution contract as `install.sh`: they are
   bash bodies, run as root on the guest, and must be non-interactive.
+- Migration scripts receive the same resolved `env` variables as the install
+  script; see [Environment variables and AI](ENV.md).
 - A version bump should include every migration needed from the previously
   published version. Include a chain for skipped versions.
 
@@ -53,4 +55,3 @@ When adding migrations today:
 
 Migration scripts should be idempotent where possible, should back up any data
 they replace, and should print meaningful progress to stdout/stderr.
-

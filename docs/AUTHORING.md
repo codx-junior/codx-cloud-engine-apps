@@ -47,6 +47,8 @@ installation. Remember:
 - Write connection details to `$USAGE_FILE`.
 - Use `$CJ_HOSTNAME`, `$CJ_APP_ID` and `$CJ_APP_VERSION` rather than hard-coding
   the server name or app identity.
+- Read declared environment variables instead of hard-coding endpoints,
+  credentials or defaults.
 - Keep it non-interactive and safe to run on a fresh Ubuntu image.
 
 Test the script syntax:
@@ -55,6 +57,28 @@ Test the script syntax:
 bash -n apps/my-app/install.sh
 scripts/validate.sh
 ```
+
+## Declare environment variables
+
+Declare the configuration the installer expects in `app.json` `env` so the
+engine can render the deployment form and export the values to the script:
+
+```json
+"env": {
+  "CODX_JUNIOR_AI_URL": { "description": "OpenAI-compatible AI endpoint." },
+  "CODX_JUNIOR_AI_KEY": { "description": "API key.", "secret": true },
+  "CODX_JUNIOR_AI_MODEL": { "description": "Chat model id." },
+  "APP_LOCALE": { "description": "Default interface language.", "default": "en" }
+}
+```
+
+An app that needs AI must declare all three reserved `CODX_JUNIOR_AI_*`
+variables. The platform pre-fills them with the deploying user's wallet id and
+the codx-junior AI API URL and chat model; the user can change them at creation
+and later. Other variables use their `default` until the user changes them. The
+install script receives every declared variable in its environment, for example
+`$CODX_JUNIOR_AI_URL`. Add the `env` object yourself; `scripts/new-app.sh` does
+not scaffold it yet. See [Environment variables and AI](ENV.md).
 
 ## Create a migration
 
@@ -95,6 +119,10 @@ an `apps/` directory with immediate app folders.
 - The manifest validates and has a semantic version.
 - The install script passes `bash -n` and works from a fresh image.
 - The app's usage output is written to `$USAGE_FILE`.
+- Every configurable value is declared in `env` (with a `default` where useful)
+  and read from the environment; secrets are marked `secret` and never printed.
+- An AI app declares all three reserved `CODX_JUNIOR_AI_*` variables and never
+  hard-codes an AI URL, key or model.
 - Port 80 is only claimed by one service, and the previous default site is
   removed.
 - Secrets are generated at install time and written to the usage output or the

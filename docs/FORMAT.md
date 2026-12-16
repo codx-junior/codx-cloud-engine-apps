@@ -53,6 +53,9 @@ my-app/
   "documentation": "https://example.com/docs",
   "tags": ["custom", "example"],
   "logo_url": "https://example.com/logo.svg",
+  "env": {
+    "APP_LOCALE": { "description": "Default interface language.", "default": "en" }
+  },
   "install": "install.sh",
   "migrations": []
 }
@@ -81,11 +84,37 @@ my-app/
 | `documentation` | string | empty | Up to 500 characters. |
 | `tags` | array of strings | empty | Lowercased and deduplicated by the engine; at most eight are kept. |
 | `logo_url` | string | empty | Absolute `http(s)://` URL or an absolute path. |
+| `env` | object | empty | Declared environment variables and their defaults. See [Environment variables and AI](ENV.md). |
 | `migrations` | array | empty | See [Versions and migrations](MIGRATIONS.md). |
 
 Unknown manifest fields are ignored by the current engine, so a newer
 repository format can add fields without breaking older engines. A future
 format version will use a different `format` value.
+
+## Environment variables
+
+An app can declare the environment variables it expects in `env`:
+
+```json
+"env": {
+  "CODX_JUNIOR_AI_URL": { "description": "OpenAI-compatible AI endpoint." },
+  "CODX_JUNIOR_AI_KEY": { "description": "API key.", "secret": true },
+  "CODX_JUNIOR_AI_MODEL": { "description": "Chat model id." },
+  "APP_LOCALE": { "description": "Default interface language.", "default": "en" }
+}
+```
+
+Each key is the variable name and each value may set `description`, `default`,
+`required` and `secret`. The engine pre-fills the deployment form from these
+declarations, exports the resolved values to the install and migration scripts,
+and lets the user change the values later for that deployment.
+
+The names `CODX_JUNIOR_AI_URL`, `CODX_JUNIOR_AI_KEY` and
+`CODX_JUNIOR_AI_MODEL` are reserved for apps that need AI. An AI app must
+declare all three; the platform initializes them with the deploying user's
+wallet id and the codx-junior AI API URL and chat model. Reserved AI keys must
+not declare a `default`. See [Environment variables and AI](ENV.md) for the
+full contract, resolution rules and validation.
 
 ## Install script contract
 
@@ -106,6 +135,8 @@ LOG_FILE=$APP_DIR/install.log
 CJ_HOSTNAME=<server hostname>
 export CJ_APP_ID=<app id>
 export CJ_APP_VERSION=<app version>
+# one export for every variable declared in app.json "env"
+export <ENV_NAME>=<resolved value>
 ...
 ```
 
@@ -120,6 +151,7 @@ The body can use:
 | `CJ_HOSTNAME` | Public server hostname. |
 | `CJ_APP_ID` | App id from `app.json`. |
 | `CJ_APP_VERSION` | App version from `app.json`. |
+| app `env` variables | Every variable declared in `env`, resolved for this deployment and exported by name (for example `CODX_JUNIOR_AI_URL`). |
 | `APP_DIR` | `/var/lib/cj-app`. |
 | `STATE_FILE` | `/var/lib/cj-app/state`. |
 | `USAGE_FILE` | `/var/lib/cj-app/usage`. |
@@ -137,6 +169,9 @@ Requirements for the script:
   the cloud landing page when `port` is `80`.
 - Do not rely on secrets persisted outside the guest; generated passwords belong
   in the usage output and the app's own configuration.
+- Read declared environment variables from the process environment instead of
+  hard-coding credentials or endpoints. Never echo a value from `env` marked
+  `secret` (or a reserved AI key) to `$USAGE_FILE` or the installer log.
 
 Example:
 
@@ -167,6 +202,9 @@ The engine validates a repository when it loads it:
 
 - `app.json` must be valid JSON under 64 KiB.
 - Required fields and ranges are checked as documented above.
+- `env` declarations are checked for valid names, allowed fields, types and
+  lengths, and the reserved AI variable rules documented in
+  [Environment variables and AI](ENV.md).
 - Referenced install and migration files must stay inside the app folder and
   be under 256 KiB.
 - Install and migration files are checked with `bash -n`.
@@ -175,4 +213,3 @@ The engine validates a repository when it loads it:
 
 Run `scripts/validate.sh` locally to catch the same class of mistakes before
 pushing.
-

@@ -87,6 +87,51 @@ for (const dir of appDirs(root)) {
       manifest.logo_url) {
     fail(label, 'logo_url must be an http(s) URL or an absolute path')
   }
+  if (manifest.env !== undefined) {
+    const env = manifest.env
+    if (!env || typeof env !== 'object' || Array.isArray(env)) {
+      fail(label, 'env must be an object of variable definitions')
+    } else {
+      const names = Object.keys(env)
+      if (names.length > 64) fail(label, 'env can declare at most 64 variables')
+      const reserved = ['CODX_JUNIOR_AI_URL', 'CODX_JUNIOR_AI_KEY', 'CODX_JUNIOR_AI_MODEL']
+      const allowed = new Set(['description', 'default', 'required', 'secret'])
+      for (const name of names) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) {
+          fail(label, `env.${name} is not a valid variable name`)
+        }
+        const entry = env[name]
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          fail(label, `env.${name} must be an object`)
+          continue
+        }
+        for (const key of Object.keys(entry)) {
+          if (!allowed.has(key)) fail(label, `env.${name} has unknown field ${key}`)
+        }
+        if (entry.description !== undefined &&
+            (typeof entry.description !== 'string' || entry.description.length > 500)) {
+          fail(label, `env.${name}.description must be a string of at most 500 characters`)
+        }
+        if (entry.default !== undefined) {
+          if (typeof entry.default !== 'string' || entry.default.length > 4096) {
+            fail(label, `env.${name}.default must be a string of at most 4096 characters`)
+          }
+          if (reserved.includes(name)) {
+            fail(label, `env.${name}.default is not allowed on a reserved AI variable`)
+          }
+        }
+        for (const field of ['required', 'secret']) {
+          if (entry[field] !== undefined && typeof entry[field] !== 'boolean') {
+            fail(label, `env.${name}.${field} must be a boolean`)
+          }
+        }
+      }
+      const declared = reserved.filter((name) => Object.prototype.hasOwnProperty.call(env, name))
+      if (declared.length > 0 && declared.length < reserved.length) {
+        fail(label, 'env must declare all three reserved AI variables (CODX_JUNIOR_AI_URL, CODX_JUNIOR_AI_KEY, CODX_JUNIOR_AI_MODEL) or none')
+      }
+    }
+  }
   const install = manifest.install === undefined ? 'install.sh' : manifest.install
   if (typeof install !== 'string') fail(label, 'install must be a relative path')
   else checkScript(`${label} install`, path.resolve(dir, install))
@@ -116,4 +161,3 @@ if (errors.length) {
 }
 console.log(`✓ ${apps} app${apps === 1 ? '' : 's'} valid`)
 NODE
-

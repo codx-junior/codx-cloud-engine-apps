@@ -105,6 +105,63 @@
       "maxLength": 500,
       "pattern": "^(?:https?://|/)"
     },
+    "env": {
+      "type": "object",
+      "description": "Environment variables the installer expects. Keys are variable names; the engine resolves one value per deployment and exports the variables to the install and migration scripts. See docs/ENV.md.",
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "default": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Literal value used when the deployment has no value for this variable. Reserved AI keys must not set a default."
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "secret": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "dependentRequired": {
+        "CODX_JUNIOR_AI_URL": ["CODX_JUNIOR_AI_KEY", "CODX_JUNIOR_AI_MODEL"],
+        "CODX_JUNIOR_AI_KEY": ["CODX_JUNIOR_AI_URL", "CODX_JUNIOR_AI_MODEL"],
+        "CODX_JUNIOR_AI_MODEL": ["CODX_JUNIOR_AI_URL", "CODX_JUNIOR_AI_KEY"]
+      },
+      "allOf": [
+        {
+          "properties": {
+            "CODX_JUNIOR_AI_URL": {
+              "not": {
+                "required": ["default"]
+              }
+            },
+            "CODX_JUNIOR_AI_KEY": {
+              "not": {
+                "required": ["default"]
+              }
+            },
+            "CODX_JUNIOR_AI_MODEL": {
+              "not": {
+                "required": ["default"]
+              }
+            }
+          }
+        }
+      ]
+    },
     "install": {
       "type": "string",
       "default": "install.sh",
@@ -137,4 +194,3 @@
     }
   }
 }
-

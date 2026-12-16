@@ -59,6 +59,14 @@ repository update from an operator edit.
 The repository app's metadata is visible in `GET /v1/apps` and the public
 catalog; the installer script remains admin-only.
 
+The app's `env` declarations (names, descriptions, defaults, required and
+secret flags) are part of its repository definition and follow the same sync
+rules as the other manifest fields. Deployment values are stored per deployment
+and are never overwritten by a repository sync; the user owns those values and
+can change them at any time. A variable added to the manifest later resolves
+through the platform and manifest defaults until the user sets a deployment
+value.
+
 The engine runs `appRepos` normally after startup configuration is validated.
 A missing or unreachable repository does not stop the controller, but it is
 reported in the Apps page and in `app_repos.last_error`.
@@ -91,6 +99,13 @@ When a server is created with `"app": "<id>"`, the engine renders the row's
 installer into cloud-init vendor-data. The guest writes
 `/var/lib/cj-app/{state,usage,install.log}` and the controller collects those
 files over qemu-guest-agent into `server_app_deployments`.
+
+Before the install body runs, the engine resolves each variable declared in the
+app's `env` section (deployment value, platform AI value, manifest default) and
+exports it to the script; migration scripts receive the same environment.
+Changing a deployment's values updates that deployment only and is used the
+next time the engine renders or re-applies its environment. See
+[Environment variables and AI](ENV.md).
 
 ## Constraints
 

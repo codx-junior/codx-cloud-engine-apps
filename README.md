@@ -24,10 +24,18 @@ Each app lives in its own folder:
 
 ```text
 apps/<id>/
-  app.json          # version, metadata, runtime defaults and file references
+  app.json          # version, metadata, runtime defaults, env declarations and file references
   install.sh        # self-contained shell body for a fresh install
   migrations/       # optional from-to shell scripts
 ```
+
+An app can declare the environment variables its installer expects in the
+`app.json` `env` section, with defaults for the ones the user does not need to
+fill. Apps that need AI declare the reserved `CODX_JUNIOR_AI_URL`,
+`CODX_JUNIOR_AI_KEY` and `CODX_JUNIOR_AI_MODEL` variables; the engine pre-fills
+them from the deploying user's wallet id and the codx-junior AI API URL and
+chat model, and the user can change them at any time. See
+[Environment variables and AI](docs/ENV.md).
 
 ## Built-in apps
 
@@ -128,6 +136,7 @@ unless a sync explicitly uses `force`.
 ## Documentation
 
 - [App definition and format](docs/FORMAT.md)
+- [Environment variables and AI](docs/ENV.md)
 - [Repositories and engine integration](docs/REPOSITORIES.md)
 - [Authoring apps](docs/AUTHORING.md)
 - [Versions and migrations](docs/MIGRATIONS.md)
