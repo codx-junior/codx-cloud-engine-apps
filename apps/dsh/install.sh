@@ -466,16 +466,6 @@ function readBody(req, limit = 8192) {
   })
 }
 
-function sameOrigin(req) {
-  const origin = req.headers.origin
-  if (!origin) return true
-  try {
-    return new URL(String(origin)).host === String(req.headers.host || '')
-  } catch {
-    return false
-  }
-}
-
 async function handleLogin(req, res) {
   if (req.method === 'GET' || req.method === 'HEAD') {
     respond(res, 200, {
@@ -489,10 +479,10 @@ async function handleLogin(req, res) {
     respond(res, 405, { body: 'method not allowed\n', headers: { Allow: 'GET, POST' } })
     return
   }
-  if (!sameOrigin(req)) {
-    respond(res, 403, { body: 'forbidden\n' })
-    return
-  }
+  // The form is authenticated by password + TOTP. An Origin/Host match is not
+  // enforced here: reverse proxies and browser variants can present a Host
+  // that differs from the page origin, and a cross-site POST without the
+  // credentials has no effect on this single-account gate.
   const ip = clientIp(req)
   const waitMs = lockedFor(ip)
   if (waitMs > 0) {
