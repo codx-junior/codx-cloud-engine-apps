@@ -60,7 +60,8 @@ const config = {
   totpIssuer: issuer,
   totpAccount: account,
   sessionSecret: sessionSecret.toString('base64'),
-  sessionMaxAgeSeconds: 604800,
+  sessionIdleSeconds: 172800,
+  cookieRefreshSeconds: 3600,
   cookieName: '__Secure-cj_dsh_gate',
 }
 fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
@@ -81,7 +82,15 @@ import {
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto'
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
+import {
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 
 const CONFIG_PATH = process.env.CJ_DSH_GATE_CONFIG || '/var/lib/cj-dsh-auth/config.json'
@@ -90,7 +99,12 @@ const HOST = '127.0.0.1'
 const PORT = Number(process.env.CJ_DSH_GATE_PORT || 3081)
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
 const COOKIE_NAME = config.cookieName || '__Secure-cj_dsh_gate'
-const SESSION_TTL_SECONDS = Number(config.sessionMaxAgeSeconds || 604800)
+const SESSION_IDLE_SECONDS = Number(
+  config.sessionIdleSeconds || config.sessionMaxAgeSeconds || 172800
+)
+const COOKIE_REFRESH_SECONDS = Number(config.cookieRefreshSeconds || 3600)
+const SESSIONS_FILE = process.env.CJ_DSH_GATE_SESSIONS || '/var/lib/cj-dsh-auth/sessions.json'
+const SESSION_IDLE_MS = SESSION_IDLE_SECONDS * 1000
 const TOTP_DIGITS = Number(config.totpDigits || 6)
 const TOTP_PERIOD = Number(config.totpPeriod || 30)
 const SESSION_SECRET = Buffer.from(config.sessionSecret, 'base64')
@@ -99,6 +113,8 @@ const MAX_FAILURES = 5
 const FAILURE_WINDOW_MS = 10 * 60 * 1000
 const LOCK_MS = 5 * 60 * 1000
 const ATTEMPTS = new Map()
+const SESSIONS = loadSessions()
+let sessionsPersistedAt = 0
 const CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
@@ -173,27 +189,98 @@ function verifyTotp(value) {
   return false
 }
 
-function issueSession() {
-  const expires = nowSeconds() + SESSION_TTL_SECONDS
-  const nonce = randomBytes(18).toString('base64url')
-  const payload = `v1.${expires}.${nonce}`
-  const signature = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url')
-  return {
-    name: COOKIE_NAME,
-    value: `${payload}.${signature}`,
-    maxAge: SESSION_TTL_SECONDS,
+function loadSessions() {
+  try {
+    const parsed = JSON.parse(readFileSync(SESSIONS_FILE, 'utf8'))
+    const now = Date.now()
+    const sessions = new Map()
+    for (const [id, record] of Object.entries(parsed.sessions || {})) {
+      if (typeof id !== 'string' || id.length < 20) continue
+      if (!record || !Number.isFinite(record.lastSeen)) continue
+      if (now - record.lastSeen > SESSION_IDLE_MS) continue
+      sessions.set(id, {
+        created: Number.isFinite(record.created) ? record.created : record.lastSeen,
+        lastSeen: record.lastSeen,
+      })
+    }
+    return sessions
+  } catch {
+    return new Map()
   }
 }
 
-function verifySession(token) {
-  if (typeof token !== 'string' || token.length > 512) return false
+function persistSessions(force = false) {
+  const now = Date.now()
+  if (!force && now - sessionsPersistedAt < 5000) return
+  sessionsPersistedAt = now
+  const temporary = `${SESSIONS_FILE}.${process.pid}.tmp`
+  try {
+    writeFileSync(
+      temporary,
+      `${JSON.stringify({ version: 1, sessions: Object.fromEntries(SESSIONS) })}\n`,
+      { mode: 0o600 }
+    )
+    renameSync(temporary, SESSIONS_FILE)
+  } catch (error) {
+    console.error('cj-dsh-auth: could not persist sessions:', error.message)
+  }
+}
+
+function sessionCookieValue(id) {
+  const issued = nowSeconds()
+  const payload = `v2.${id}.${issued}`
+  const signature = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url')
+  return `${payload}.${signature}`
+}
+
+function createSession() {
+  const id = randomBytes(24).toString('base64url')
+  const now = Date.now()
+  SESSIONS.set(id, { created: now, lastSeen: now })
+  persistSessions(true)
+  return {
+    name: COOKIE_NAME,
+    value: sessionCookieValue(id),
+    maxAge: SESSION_IDLE_SECONDS,
+  }
+}
+
+function cookieHeader(value, maxAge) {
+  return `${COOKIE_NAME}=${value}; Path=/dsh/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`
+}
+
+function parseSessionToken(token) {
+  if (typeof token !== 'string' || token.length > 512) return null
   const parts = token.split('.')
-  if (parts.length !== 4 || parts[0] !== 'v1') return false
+  if (parts.length !== 4 || parts[0] !== 'v2') return null
   const payload = parts.slice(0, 3).join('.')
   const expected = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url')
-  if (!safeEqual(parts[3], expected)) return false
-  const expires = Number(parts[1])
-  return Number.isFinite(expires) && expires > nowSeconds()
+  if (!safeEqual(parts[3], expected)) return null
+  const issuedAt = Number(parts[2])
+  if (!Number.isFinite(issuedAt)) return null
+  return { id: parts[1], issuedAt }
+}
+
+function authenticateSession(req) {
+  const parsed = parseSessionToken(cookieValue(req, COOKIE_NAME))
+  if (!parsed) return null
+  const record = SESSIONS.get(parsed.id)
+  if (!record) return null
+  const now = Date.now()
+  if (now - record.lastSeen > SESSION_IDLE_MS) {
+    SESSIONS.delete(parsed.id)
+    persistSessions(true)
+    return null
+  }
+  record.lastSeen = now
+  persistSessions()
+  return {
+    id: parsed.id,
+    refreshed: nowSeconds() - parsed.issuedAt >= COOKIE_REFRESH_SECONDS
+      ? sessionCookieValue(parsed.id)
+      : '',
+    maxAge: SESSION_IDLE_SECONDS,
+  }
 }
 
 function cookieValue(req, name) {
@@ -444,25 +531,30 @@ async function handleLogin(req, res) {
     return
   }
   clearFailures(ip)
-  const session = issueSession()
+  const session = createSession()
   console.log(`cj-dsh-auth: successful sign-in from ${ip}`)
   redirect(res, currentLaunchPath(), {
-    'Set-Cookie': `${session.name}=${session.value}; Path=/dsh/; Max-Age=${session.maxAge}; HttpOnly; Secure; SameSite=Lax`,
+    'Set-Cookie': cookieHeader(session.value, session.maxAge),
   })
 }
 
 function handleVerify(req, res) {
-  const token = cookieValue(req, COOKIE_NAME)
-  if (!verifySession(token)) {
+  const session = authenticateSession(req)
+  if (!session) {
     respond(res, 401, { body: 'authentication required\n' })
     return
   }
-  respond(res, 200, { body: 'ok\n' })
+  const headers = session.refreshed
+    ? { 'Set-Cookie': cookieHeader(session.refreshed, session.maxAge) }
+    : {}
+  respond(res, 200, { body: 'ok\n', headers })
 }
 
 function handleLogout(req, res) {
+  const parsed = parseSessionToken(cookieValue(req, COOKIE_NAME))
+  if (parsed && SESSIONS.delete(parsed.id)) persistSessions(true)
   redirect(res, '/dsh-auth/login', {
-    'Set-Cookie': `${COOKIE_NAME}=; Path=/dsh/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
+    'Set-Cookie': cookieHeader('', 0),
   })
 }
 
@@ -493,6 +585,17 @@ const server = createServer(async (req, res) => {
 })
 server.requestTimeout = 15000
 server.headersTimeout = 10000
+setInterval(() => {
+  const now = Date.now()
+  let removed = false
+  for (const [id, record] of SESSIONS) {
+    if (now - record.lastSeen > SESSION_IDLE_MS) {
+      SESSIONS.delete(id)
+      removed = true
+    }
+  }
+  if (removed) persistSessions(true)
+}, 60 * 60 * 1000).unref()
 server.listen(PORT, HOST, () => {
   console.log(`cj-dsh-auth: listening on ${HOST}:${PORT}`)
 })
@@ -673,6 +776,8 @@ server {
   location /dsh/ {
     proxy_pass http://127.0.0.1:3080/;
     auth_request /_dsh_gate;
+    auth_request_set $dsh_gate_session $upstream_http_set_cookie;
+    add_header Set-Cookie $dsh_gate_session always;
     error_page 401 = @dsh_gate_login;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -730,6 +835,7 @@ Password: $ADMIN_PASS
 2FA: TOTP (authenticator app / code generator), 6 digits, 30 seconds
 2FA setup key: $TOTP_SECRET
 2FA otpauth URI: $OTP_URI
+Session: stays signed in while active; expires after 2 days without activity.
 After the password and 2FA code, the gate opens the current DSH launch URL.
 DSH launch URL (contains the one-time process token): $LAUNCH_URL
 The DSH token changes when DSH restarts. If this URL stopped working: journalctl -u cj-dsh -n 200 --no-pager | grep 'dsh web:'
