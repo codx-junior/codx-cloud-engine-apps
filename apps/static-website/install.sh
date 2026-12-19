@@ -1,6 +1,8 @@
 apt-get update
 apt-get install -y nginx
 mkdir -p /var/www/html
+# Keep the files of a mapped website folder; create the example only when empty.
+if [ ! -f /var/www/html/index.html ]; then
 cat > /var/www/html/index.html <<HTML
 <!doctype html>
 <html lang="en">
@@ -12,6 +14,7 @@ cat > /var/www/html/index.html <<HTML
 </body>
 </html>
 HTML
+fi
 cat > /etc/nginx/sites-available/cj-static <<'NGINX'
 server {
   listen 80 default_server;

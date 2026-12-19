@@ -56,6 +56,9 @@ my-app/
   "env": {
     "APP_LOCALE": { "description": "Default interface language.", "default": "en" }
   },
+  "folders": [
+    { "id": "data", "path": "/opt/my-app/data", "description": "Uploads and application data." }
+  ],
   "install": "install.sh",
   "migrations": []
 }
@@ -85,6 +88,7 @@ my-app/
 | `tags` | array of strings | empty | Lowercased and deduplicated by the engine; at most eight are kept. |
 | `logo_url` | string | empty | Absolute `http(s)://` URL or an absolute path. |
 | `env` | object | empty | Declared environment variables and their defaults. See [Environment variables and AI](ENV.md). |
+| `folders` | array | empty | Persistent folders that a server volume or host share can be mapped onto. See [Persistent folders](#persistent-folders). |
 | `migrations` | array | empty | See [Versions and migrations](MIGRATIONS.md). |
 
 Unknown manifest fields are ignored by the current engine, so a newer
@@ -115,6 +119,48 @@ declare all three; the platform initializes them with the deploying user's
 wallet id and the codx-junior AI API URL and chat model. Reserved AI keys must
 not declare a `default`. See [Environment variables and AI](ENV.md) for the
 full contract, resolution rules and validation.
+
+## Persistent folders
+
+An app declares the directories where it keeps important data so the operator
+or portal can map a server volume, a host share, or a subfolder of either onto
+that path. The guest mount service mounts the mapping before the installer
+runs on a fresh boot and before the app starts on every boot, so the same path
+is the persistent location.
+
+```json
+"folders": [
+  {
+    "id": "site",
+    "path": "/opt/cj-python-site",
+    "description": "Website source: a Flask app.py or static index.html files."
+  },
+  {
+    "id": "data",
+    "path": "/opt/cj-odoo/data",
+    "description": "Odoo filestore, attachments and other runtime data."
+  }
+]
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | Lowercase identifier `[a-z0-9][a-z0-9-]{0,39}`, unique within the app. Mapping API calls use it as a stable reference. |
+| `path` | string | Absolute folder inside the guest, at most 128 characters, without `.` or `..` segments. It cannot be `/` or a system directory root (`/etc`, `/usr`, `/var`, `/home`, …). App-specific subfolders such as `/var/lib/odoo` or `/etc/my-app` are allowed. |
+| `description` | string | Up to 500 characters explaining what is stored there and why persisting it matters. |
+
+At most 32 folders may be declared. Keep the install script using exactly the
+declared paths; when a mapping is present the engine mounts it at that path
+before the app starts. Apps should store important data directly in the
+declared folder (not only in a Docker named volume) so mapping it persists the
+data.
+
+The API exposes the list on every app projection (`GET /v1/apps`,
+`GET /v1/public/apps`, `GET /v1/public/apps/:id`) and on
+`server.app.folders`. Map a share with `POST /admin/share-mounts`
+(`app_folder` or the declared `mount_point`), or a block volume with
+`POST /admin/volume-mounts`. The engine validates the mount point against the
+app definition and refuses arbitrary system directories.
 
 ## Install script contract
 

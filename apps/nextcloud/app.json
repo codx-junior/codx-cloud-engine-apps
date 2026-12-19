@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "nextcloud",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Nextcloud",
   "category": "Files",
   "description": "Nextcloud with MariaDB in the official containers. Creates the admin account and trusts the server hostname.",
@@ -20,5 +20,17 @@
     "storage"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/nextcloud.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-nextcloud/db",
+      "description": "MariaDB database with users, file metadata, shares and settings."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-nextcloud/html",
+      "description": "Nextcloud application files, user files and configuration."
+    }
+  ]
 }

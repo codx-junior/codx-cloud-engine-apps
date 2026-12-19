@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "directus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Directus",
   "category": "Mobile backend",
   "description": "Directus headless data platform with PostgreSQL and automatic REST and GraphQL APIs. Manage content and app data, roles, users and files for mobile and web apps.",
@@ -24,5 +24,22 @@
     "database"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/directus.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-directus/db",
+      "description": "PostgreSQL database with collections, items, roles and settings."
+    },
+    {
+      "id": "uploads",
+      "path": "/opt/cj-directus/uploads",
+      "description": "Uploaded files and assets served by Directus."
+    },
+    {
+      "id": "extensions",
+      "path": "/opt/cj-directus/extensions",
+      "description": "Installed Directus extensions and custom interfaces."
+    }
+  ]
 }

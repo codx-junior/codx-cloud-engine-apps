@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "email-marketing",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Email Marketing",
   "category": "Marketing",
   "description": "Listmonk newsletter and campaign manager with PostgreSQL. Creates the administrator account and gives you lists, templates and campaign analytics.",
@@ -23,5 +23,17 @@
     "campaigns"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/listmonk.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-listmonk/db",
+      "description": "PostgreSQL database with subscribers, lists, campaigns and templates."
+    },
+    {
+      "id": "uploads",
+      "path": "/opt/cj-listmonk/uploads",
+      "description": "Uploaded media and attachments for campaigns."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "invoicing",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Invoicing",
   "category": "Finance",
   "description": "Invoice Ninja for invoices, quotes, estimates, client portals and online payments. Runs with MySQL, nginx and a generated administrator login.",
@@ -23,5 +23,27 @@
     "billing"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/invoiceninja.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-invoicing/db",
+      "description": "MySQL database with invoices, clients, products and settings."
+    },
+    {
+      "id": "public",
+      "path": "/opt/cj-invoicing/public",
+      "description": "Public Invoice Ninja files and uploaded assets."
+    },
+    {
+      "id": "storage",
+      "path": "/opt/cj-invoicing/storage",
+      "description": "Private Invoice Ninja storage with documents and backups."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-invoicing/nginx",
+      "description": "Generated nginx configuration for Invoice Ninja."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "bookstack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "BookStack",
   "category": "Knowledge base",
   "description": "BookStack wiki and knowledge base for team documentation, SOPs and client help articles. Runs with MariaDB and has a simple WYSIWYG editor.",
@@ -23,5 +23,17 @@
     "team"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/bookstack.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-bookstack/db",
+      "description": "MariaDB database with books, pages, users and permissions."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-bookstack/config",
+      "description": "BookStack configuration, uploads and local storage."
+    }
+  ]
 }

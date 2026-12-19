@@ -144,6 +144,7 @@ const manifest = {
   documentation: process.env.DOCS || '',
   tags: uniqueTags,
   logo_url: process.env.LOGO_URL || '',
+  folders: [],
   install: 'install.sh',
   migrations: [],
 }

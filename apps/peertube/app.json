@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "peertube",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "PeerTube",
   "category": "Social media",
   "description": "PeerTube federated video platform with PostgreSQL and Redis. Upload, publish and share video channels with built-in comments, playlists and ActivityPub federation.",
@@ -23,5 +23,27 @@
     "federation"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/peertube.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-peertube/db",
+      "description": "PostgreSQL database with accounts, videos, channels and settings."
+    },
+    {
+      "id": "redis",
+      "path": "/opt/cj-peertube/redis",
+      "description": "Redis data for queues and caching."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-peertube/data",
+      "description": "Uploaded videos, thumbnails and media files."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-peertube/config",
+      "description": "PeerTube configuration and generated secrets."
+    }
+  ]
 }

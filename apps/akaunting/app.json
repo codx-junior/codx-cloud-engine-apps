@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "akaunting",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Akaunting",
   "category": "Finance",
   "description": "Akaunting accounting for income, expenses, invoices, bills, banking and reports. Runs with MariaDB and creates the first company and administrator from generated settings.",
@@ -23,5 +23,17 @@
     "invoices"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/akaunting.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-akaunting/db",
+      "description": "MariaDB database files with companies, invoices, bills and settings."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-akaunting/html",
+      "description": "Akaunting application files and uploaded company data."
+    }
+  ]
 }

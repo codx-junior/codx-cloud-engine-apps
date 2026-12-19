@@ -10,11 +10,27 @@ DB_PASS=$(openssl rand -hex 16)
 NP_AUTH_SALT=$(openssl rand -hex 16)
 NP_AUTH_PASSWORD=$(openssl rand -hex 32)
 docker rm -f cj-nitropage-db cj-nitropage >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'postgres:17-alpine' '/var/lib/postgresql/data' '/opt/cj-nitropage/db' 'cj-nitropage-db' '0'
+
 docker run -d --name cj-nitropage-db --network cj-nitropage --restart unless-stopped \
   -e POSTGRES_USER=nitropage \
   -e POSTGRES_PASSWORD="$DB_PASS" \
   -e POSTGRES_DB=nitropage \
-  -v cj-nitropage-db:/var/lib/postgresql/data \
+  -v /opt/cj-nitropage/db:/var/lib/postgresql/data \
   postgres:17-alpine
 ready=0
 for _ in $(seq 1 60); do

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "wordpress",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "WordPress",
   "category": "CMS",
   "description": "WordPress with nginx, PHP-FPM and MariaDB. Installs the site and a generated admin account.",
@@ -17,8 +17,21 @@
   "tags": [
     "cms",
     "blog",
-    "website"
+    "website",
+    "starter-kit"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/wordpress.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "site",
+      "path": "/var/www/wordpress",
+      "description": "WordPress files, themes, plugins, uploads and configuration."
+    },
+    {
+      "id": "database",
+      "path": "/var/lib/mysql",
+      "description": "MariaDB database with posts, pages, users, comments and settings."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "code-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "code-server",
   "category": "Dev",
   "description": "VS Code in the browser (code-server) with a generated password and a project volume.",
@@ -20,5 +20,12 @@
     "editor"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/coder.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "project",
+      "path": "/opt/cj-code-server/project",
+      "description": "Workspace files visible in the browser VS Code."
+    }
+  ]
 }

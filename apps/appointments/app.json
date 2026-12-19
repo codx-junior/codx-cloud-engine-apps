@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "appointments",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Appointments",
   "category": "Scheduling",
   "description": "Easy!Appointments booking site with a MySQL database. Open the URL to complete the setup wizard, then share your booking page with customers.",
@@ -20,8 +20,16 @@
     "bookings",
     "appointments",
     "scheduling",
-    "calendar"
+    "calendar",
+    "starter-kit"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/appointments.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-appointments/db",
+      "description": "MySQL database with bookings, services, customers and settings."
+    }
+  ]
 }

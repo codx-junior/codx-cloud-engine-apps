@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "jupyter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Jupyter",
   "category": "AI",
   "description": "JupyterLab (base notebook) with a generated access token and a work volume.",
@@ -20,5 +20,12 @@
     "python"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/jupyter.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "work",
+      "path": "/opt/cj-jupyter/work",
+      "description": "Notebooks, data files and project work."
+    }
+  ]
 }

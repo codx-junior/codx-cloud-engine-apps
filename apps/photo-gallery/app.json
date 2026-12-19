@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "id": "photo-gallery",
+  "version": "1.1.0",
+  "name": "Photo Gallery",
+  "category": "Photos",
+  "description": "Lychee photo gallery with albums, favourites, sharing and slideshows. The installer creates the admin account; upload photos from the browser and share your gallery with family and friends.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 1,
+    "memory": 2,
+    "disk": 40
+  },
+  "website": "https://lycheeorg.dev",
+  "documentation": "https://lycheeorg.dev/docs/",
+  "tags": [
+    "starter-kit",
+    "photos",
+    "gallery",
+    "website",
+    "content-creation"
+  ],
+  "logo_url": "https://www.codx-junior.ai/engine-apps/photo-gallery.svg",
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-photo-gallery/db",
+      "description": "MariaDB database with albums, photos, users and settings."
+    },
+    {
+      "id": "uploads",
+      "path": "/opt/cj-photo-gallery/uploads",
+      "description": "Uploaded photos and generated thumbnails."
+    },
+    {
+      "id": "storage",
+      "path": "/opt/cj-photo-gallery/storage",
+      "description": "Lychee storage for albums, imports and application data."
+    }
+  ]
+}

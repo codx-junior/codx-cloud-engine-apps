@@ -7,9 +7,25 @@ for _ in $(seq 1 60); do
 done
 JWT_SECRET=$(openssl rand -hex 32)
 docker rm -f cj-nocodb >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'nocodb/nocodb:latest' '/usr/app/data/' '/opt/cj-nocodb/data' 'cj-nocodb-data' '1'
+
 docker run -d --name cj-nocodb --restart unless-stopped \
   -p 80:8080 \
-  -v cj-nocodb-data:/usr/app/data/ \
+  -v /opt/cj-nocodb/data:/usr/app/data/ \
   -e NC_AUTH_JWT_SECRET="$JWT_SECRET" \
   -e NC_DISABLE_TELEMETRY=true \
   nocodb/nocodb:latest

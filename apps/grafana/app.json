@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "grafana",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Grafana",
   "category": "Monitoring",
   "description": "Grafana OSS with its data volume. Creates the admin account.",
@@ -20,5 +20,12 @@
     "metrics"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/grafana.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-grafana/data",
+      "description": "Grafana dashboards, datasources, users and plugins."
+    }
+  ]
 }

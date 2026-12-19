@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "mastodon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Mastodon",
   "category": "Social media",
   "description": "Mastodon federated social network with PostgreSQL, Redis and a generated administrator account. Run your own community timeline and ActivityPub identity.",
@@ -23,5 +23,22 @@
     "federation"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/mastodon.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-mastodon/db",
+      "description": "PostgreSQL database with accounts, statuses, relationships and settings."
+    },
+    {
+      "id": "redis",
+      "path": "/opt/cj-mastodon/redis",
+      "description": "Redis data for timelines, queues and caching."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-mastodon/config",
+      "description": "Mastodon configuration, secrets and local media storage."
+    }
+  ]
 }

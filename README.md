@@ -24,7 +24,7 @@ Each app lives in its own folder:
 
 ```text
 apps/<id>/
-  app.json          # version, metadata, runtime defaults, env declarations and file references
+  app.json          # version, metadata, runtime defaults, env declarations, folders and file references
   install.sh        # self-contained shell body for a fresh install
   migrations/       # optional from-to shell scripts
 ```
@@ -36,6 +36,13 @@ fill. Apps that need AI declare the reserved `CODX_JUNIOR_AI_URL`,
 them from the deploying user's wallet id and the codx-junior AI API URL and
 chat model, and the user can change them at any time. See
 [Environment variables and AI](docs/ENV.md).
+
+Apps also declare the guest folders where they keep important data in the
+`app.json` `folders` array (`id`, `path`, `description`). The engine exposes
+those folders on the app projection and can map a server volume or host share
+onto them so the data persists outside the server disk. The install scripts of
+the built-in apps already use these folders as their persistent locations. See
+[Persistent folders](docs/FORMAT.md#persistent-folders).
 
 ## Built-in apps
 
@@ -62,6 +69,7 @@ chat model, and the user can change them at any time. See
 | `postgresql` | Database | PostgreSQL with generated password and an `app` database |
 | `redis` | Database | Redis with generated `requirepass` on loopback |
 | `online-store` | E-commerce | WooCommerce store on WordPress, nginx, PHP-FPM and MariaDB |
+| `photo-gallery` | Photos | Lychee photo gallery with albums, sharing and a generated admin account |
 | `appointments` | Scheduling | Easy!Appointments booking site with MySQL |
 | `crm` | CRM | EspoCRM for leads, contacts, companies and pipeline |
 | `invoicing` | Finance | Invoice Ninja for invoices, quotes and client payments |
@@ -102,6 +110,15 @@ The social/content/mobile set adds self-hosted social networks, video and
 podcast publishing, design and whiteboard tools, and mobile app backends and
 builders. These apps carry the `social-media`, `content-creation` or
 `mobile-development` tags in addition to `entrepreneur` and `business`.
+
+The **starter-kit** apps carry the `starter-kit` tag for people who want a
+personal website, blog, shop or hobby project without writing code: WordPress
+and Ghost for sites and blogs, WooCommerce (`online-store`) and PrestaShop for
+shops, Nitropage for visual pages, Easy!Appointments for bookings, Tutor LMS
+(`online-courses`) for classes, LinkStack for a link page, Castopod for a
+podcast and Lychee (`photo-gallery`) for photos. The installer prepares the
+software and database and gives the owner a browser admin (a generated account
+or a first-run setup form), so content is managed without touching the server.
 
 ## Use from codx-cloud-engine
 

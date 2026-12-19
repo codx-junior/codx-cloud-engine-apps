@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "static-website",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Static website",
   "category": "Website",
   "description": "nginx serving a generated static page from /var/www/html on port 80.",
@@ -20,5 +20,12 @@
     "nginx"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/nginx.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "site",
+      "path": "/var/www/html",
+      "description": "Static website files served by nginx."
+    }
+  ]
 }

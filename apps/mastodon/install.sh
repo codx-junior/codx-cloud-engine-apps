@@ -20,11 +20,29 @@ if [ -z "$VAPID_PRIVATE_KEY" ] || [ -z "$VAPID_PUBLIC_KEY" ]; then
   exit 1
 fi
 docker rm -f cj-mastodon-db cj-mastodon-redis cj-mastodon >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'postgres:16-alpine' '/var/lib/postgresql/data' '/opt/cj-mastodon/db' 'cj-mastodon-db' '0'
+cj_prepare_dir 'redis:7-alpine' '/data' '/opt/cj-mastodon/redis' 'cj-mastodon-redis' '0'
+cj_prepare_dir 'lscr.io/linuxserver/mastodon:latest' '/config' '/opt/cj-mastodon/config' 'cj-mastodon-config' '1'
+
 docker run -d --name cj-mastodon-db --network cj-mastodon --restart unless-stopped \
   -e POSTGRES_DB=mastodon \
   -e POSTGRES_USER=mastodon \
   -e POSTGRES_PASSWORD="$DB_PASS" \
-  -v cj-mastodon-db:/var/lib/postgresql/data \
+  -v /opt/cj-mastodon/db:/var/lib/postgresql/data \
   postgres:16-alpine
 ready=0
 for _ in $(seq 1 60); do
@@ -36,11 +54,11 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" -ne 1 ]; then echo "the Mastodon database did not become ready" >&2; exit 1; fi
 docker run -d --name cj-mastodon-redis --network cj-mastodon --restart unless-stopped \
-  -v cj-mastodon-redis:/data \
+  -v /opt/cj-mastodon/redis:/data \
   redis:7-alpine
 docker run -d --name cj-mastodon --network cj-mastodon --restart unless-stopped \
   -p 80:80 \
-  -v cj-mastodon-config:/config \
+  -v /opt/cj-mastodon/config:/config \
   -e PUID=1000 \
   -e PGID=1000 \
   -e TZ=Etc/UTC \

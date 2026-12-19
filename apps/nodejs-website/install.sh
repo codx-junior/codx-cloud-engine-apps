@@ -4,6 +4,8 @@ curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
 apt-get install -y nodejs
 APP_DIR=/opt/cj-node-site
 mkdir -p "$APP_DIR"
+# Keep a server.js that already arrived through a mapped folder.
+if [ ! -f "$APP_DIR/server.js" ]; then
 cat > "$APP_DIR/server.js" <<'JS'
 const http = require('node:http')
 const hostname = process.env.CJ_HOSTNAME || 'localhost'
@@ -13,6 +15,7 @@ http.createServer((request, response) => {
   response.end('<!doctype html><html><head><meta charset="utf-8"><title>' + hostname + '</title></head><body style="font-family:system-ui,sans-serif;max-width:760px;margin:4rem auto;padding:0 1rem"><h1>It works</h1><p>Node.js website on <strong>' + hostname + '</strong>.</p><p>Edit <code>/opt/cj-node-site/server.js</code> and restart <code>cj-node-site</code>.</p></body></html>')
 }).listen(port, '127.0.0.1', () => console.log('listening on ' + port))
 JS
+fi
 cat > /etc/systemd/system/cj-node-site.service <<UNIT
 [Unit]
 Description=cj-node-site

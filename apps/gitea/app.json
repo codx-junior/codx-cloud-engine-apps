@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "gitea",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Gitea",
   "category": "Dev",
   "description": "Gitea Git hosting with SQLite. Creates an admin user and leaves the install lock enabled.",
@@ -20,5 +20,12 @@
     "source"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/gitea.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-gitea/data",
+      "description": "Git repositories, SQLite database, avatars and configuration."
+    }
+  ]
 }

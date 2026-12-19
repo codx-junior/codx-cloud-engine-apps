@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "contracts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Contracts and E-sign",
   "category": "Documents",
   "description": "DocuSeal for contracts, proposals, forms and legally binding e-signatures. Runs on SQLite with persistent data and a mobile-friendly signing flow.",
@@ -23,5 +23,12 @@
     "legal"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/contracts.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-docuseal/data",
+      "description": "DocuSeal documents, templates, submissions and signatures."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "ghost",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Ghost",
   "category": "CMS",
   "description": "Ghost publishing platform with MariaDB. Open the URL to create the owner account.",
@@ -17,8 +17,21 @@
   "tags": [
     "cms",
     "blog",
-    "publishing"
+    "publishing",
+    "starter-kit"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/ghost.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-ghost/db",
+      "description": "MariaDB database with posts, pages, members and settings."
+    },
+    {
+      "id": "content",
+      "path": "/opt/cj-ghost/content",
+      "description": "Ghost themes, images, files and content data."
+    }
+  ]
 }

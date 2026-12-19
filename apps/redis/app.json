@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "redis",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Redis",
   "category": "Database",
   "description": "Redis with a generated requirepass, bound to loopback only.",
@@ -20,5 +20,12 @@
     "keyvalue"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/redis.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/var/lib/redis",
+      "description": "Redis database snapshots (dump.rdb)."
+    }
+  ]
 }

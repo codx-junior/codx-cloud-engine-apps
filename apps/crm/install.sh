@@ -10,12 +10,31 @@ DB_PASS=$(openssl rand -hex 16)
 DB_ROOT=$(openssl rand -hex 16)
 ADMIN_PASS=$(openssl rand -hex 12)
 docker rm -f cj-crm-db cj-crm cj-crm-daemon >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'mariadb:latest' '/var/lib/mysql' '/opt/cj-crm/db' 'cj-crm-db' '0'
+cj_prepare_dir 'espocrm:latest' '/var/www/html/data' '/opt/cj-crm/data' 'cj-crm-data' '1'
+cj_prepare_dir 'espocrm:latest' '/var/www/html/custom' '/opt/cj-crm/custom' 'cj-crm-custom' '1'
+cj_prepare_dir 'espocrm:latest' '/var/www/html/client/custom' '/opt/cj-crm/client-custom' 'cj-crm-custom-client' '1'
+
 docker run -d --name cj-crm-db --network cj-crm --restart unless-stopped \
   -e MARIADB_ROOT_PASSWORD="$DB_ROOT" \
   -e MARIADB_DATABASE=espocrm \
   -e MARIADB_USER=espocrm \
   -e MARIADB_PASSWORD="$DB_PASS" \
-  -v cj-crm-db:/var/lib/mysql \
+  -v /opt/cj-crm/db:/var/lib/mysql \
   mariadb:latest
 ready=0
 for _ in $(seq 1 60); do
@@ -34,9 +53,9 @@ docker run -d --name cj-crm --network cj-crm --restart unless-stopped \
   -e ESPOCRM_ADMIN_USERNAME=admin \
   -e ESPOCRM_ADMIN_PASSWORD="$ADMIN_PASS" \
   -e ESPOCRM_SITE_URL="https://$CJ_HOSTNAME" \
-  -v cj-crm-data:/var/www/html/data \
-  -v cj-crm-custom:/var/www/html/custom \
-  -v cj-crm-custom-client:/var/www/html/client/custom \
+  -v /opt/cj-crm/data:/var/www/html/data \
+  -v /opt/cj-crm/custom:/var/www/html/custom \
+  -v /opt/cj-crm/client-custom:/var/www/html/client/custom \
   espocrm:latest
 ready=0
 for _ in $(seq 1 90); do

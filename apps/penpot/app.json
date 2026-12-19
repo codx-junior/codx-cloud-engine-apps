@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "penpot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Penpot",
   "category": "Design",
   "description": "Penpot open-source design and prototyping workspace for UI, websites, diagrams and content visuals. Real-time collaboration with a self-hosted admin console.",
@@ -23,5 +23,17 @@
     "prototyping"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/penpot.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-penpot/postgres",
+      "description": "PostgreSQL database with projects, files, teams and users."
+    },
+    {
+      "id": "assets",
+      "path": "/opt/cj-penpot/assets",
+      "description": "Design file assets, images and imported files."
+    }
+  ]
 }

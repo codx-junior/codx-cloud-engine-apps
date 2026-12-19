@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "appsmith",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Appsmith",
   "category": "App builder",
   "description": "Appsmith low-code app builder for internal tools, client portals and mobile-friendly dashboards. Connect databases and APIs, then drag and drop the interface.",
@@ -23,5 +23,12 @@
     "internal-tools"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/appsmith.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-appsmith/stacks",
+      "description": "Appsmith applications, data sources, users and configuration."
+    }
+  ]
 }

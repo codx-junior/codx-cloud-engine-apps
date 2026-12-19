@@ -4,7 +4,12 @@
   "title": "codx-cloud-engine app manifest",
   "description": "The app.json format loaded by codx-cloud-engine from an app repository.",
   "type": "object",
-  "required": ["id", "version", "name", "image"],
+  "required": [
+    "id",
+    "version",
+    "name",
+    "image"
+  ],
   "properties": {
     "$schema": {
       "type": "string"
@@ -136,31 +141,78 @@
         }
       },
       "dependentRequired": {
-        "CODX_JUNIOR_AI_URL": ["CODX_JUNIOR_AI_KEY", "CODX_JUNIOR_AI_MODEL"],
-        "CODX_JUNIOR_AI_KEY": ["CODX_JUNIOR_AI_URL", "CODX_JUNIOR_AI_MODEL"],
-        "CODX_JUNIOR_AI_MODEL": ["CODX_JUNIOR_AI_URL", "CODX_JUNIOR_AI_KEY"]
+        "CODX_JUNIOR_AI_URL": [
+          "CODX_JUNIOR_AI_KEY",
+          "CODX_JUNIOR_AI_MODEL"
+        ],
+        "CODX_JUNIOR_AI_KEY": [
+          "CODX_JUNIOR_AI_URL",
+          "CODX_JUNIOR_AI_MODEL"
+        ],
+        "CODX_JUNIOR_AI_MODEL": [
+          "CODX_JUNIOR_AI_URL",
+          "CODX_JUNIOR_AI_KEY"
+        ]
       },
       "allOf": [
         {
           "properties": {
             "CODX_JUNIOR_AI_URL": {
               "not": {
-                "required": ["default"]
+                "required": [
+                  "default"
+                ]
               }
             },
             "CODX_JUNIOR_AI_KEY": {
               "not": {
-                "required": ["default"]
+                "required": [
+                  "default"
+                ]
               }
             },
             "CODX_JUNIOR_AI_MODEL": {
               "not": {
-                "required": ["default"]
+                "required": [
+                  "default"
+                ]
               }
             }
           }
         }
       ]
+    },
+    "folders": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "Guest folders the app can persist. A server volume or a host share (or subfolder) can be mapped onto any of these paths; the engine starts the app with the mapped data at the same path. See docs/FORMAT.md.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "Stable folder identifier, unique within the app. Used by the mapping API and UI."
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9._/-]+$",
+            "minLength": 2,
+            "maxLength": 128,
+            "description": "Absolute directory inside the guest, for example /opt/cj-python-site or /opt/cj-odoo/config. Must not be / or a system directory root such as /etc, /var or /home."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "What the folder stores and why it is worth persisting."
+          }
+        }
+      }
     },
     "install": {
       "type": "string",
@@ -171,7 +223,11 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["from", "to", "script"],
+        "required": [
+          "from",
+          "to",
+          "script"
+        ],
         "properties": {
           "from": {
             "type": "string",

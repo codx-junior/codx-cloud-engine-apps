@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "time-tracking",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Time Tracking",
   "category": "Time tracking",
   "description": "Kimai time tracker with MySQL, a generated administrator account and persistent data. Track billable hours, projects, customers and exports.",
@@ -23,5 +23,22 @@
     "timesheets"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/time-tracking.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-kimai/db",
+      "description": "MySQL database with timesheets, projects, customers and users."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-kimai/data",
+      "description": "Kimai application data and exports."
+    },
+    {
+      "id": "plugins",
+      "path": "/opt/cj-kimai/plugins",
+      "description": "Installed Kimai plugins."
+    }
+  ]
 }

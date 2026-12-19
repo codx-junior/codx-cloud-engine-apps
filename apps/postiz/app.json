@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "postiz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Postiz",
   "category": "Marketing",
   "description": "Postiz social media scheduler for planning, scheduling and publishing content across channels. Runs with PostgreSQL, Redis and the Temporal workflow engine.",
@@ -23,5 +23,42 @@
     "content"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/postiz.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-postiz/db",
+      "description": "PostgreSQL database with posts, channels, users and settings."
+    },
+    {
+      "id": "redis",
+      "path": "/opt/cj-postiz/redis",
+      "description": "Redis data for queues and caching."
+    },
+    {
+      "id": "temporal-database",
+      "path": "/opt/cj-postiz/temporal-db",
+      "description": "Temporal workflow PostgreSQL database."
+    },
+    {
+      "id": "elasticsearch",
+      "path": "/opt/cj-postiz/es",
+      "description": "Elasticsearch index data for post search."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-postiz/config",
+      "description": "Postiz configuration and generated secrets."
+    },
+    {
+      "id": "uploads",
+      "path": "/opt/cj-postiz/uploads",
+      "description": "Uploaded images, videos and attachments for posts."
+    },
+    {
+      "id": "dynamic-config",
+      "path": "/opt/cj-postiz/dynamicconfig",
+      "description": "Temporal dynamic configuration files."
+    }
+  ]
 }

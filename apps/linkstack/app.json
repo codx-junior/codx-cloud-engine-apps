@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "linkstack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "LinkStack",
   "category": "Social media",
   "description": "LinkStack link-in-bio page builder for one-page profiles, social links, buttons and contact details. A self-hosted Linktree alternative with its own admin.",
@@ -20,8 +20,16 @@
     "social-media",
     "links",
     "bio",
-    "profile"
+    "profile",
+    "starter-kit"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/linkstack.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-linkstack/htdocs",
+      "description": "LinkStack pages, links, icons, settings and database."
+    }
+  ]
 }

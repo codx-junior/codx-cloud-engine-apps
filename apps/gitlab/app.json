@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "gitlab",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "GitLab CE",
   "category": "Dev",
   "description": "GitLab Community Edition. Needs a large server (see the recommended size); sets the root password and external URL.",
@@ -20,5 +20,22 @@
     "ci"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/gitlab.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "config",
+      "path": "/opt/cj-gitlab/config",
+      "description": "GitLab configuration and generated secrets."
+    },
+    {
+      "id": "logs",
+      "path": "/opt/cj-gitlab/logs",
+      "description": "GitLab log files."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-gitlab/data",
+      "description": "Repositories, PostgreSQL data, uploads and application data."
+    }
+  ]
 }

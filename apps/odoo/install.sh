@@ -6,10 +6,24 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 docker network create cj-odoo >/dev/null 2>&1 || true
-DB_PASS=$(openssl rand -hex 16)
-ADMIN_PASS=$(openssl rand -hex 12)
-mkdir -p /opt/cj-odoo
-cat > /opt/cj-odoo/odoo.conf <<EOF
+mkdir -p /opt/cj-odoo/config
+# The config folder can be mapped to a volume/share. Reuse the generated
+# credentials when they are already there so a restart/rebuild keeps talk to
+# the persisted database and the saved admin password.
+if [ -f /opt/cj-odoo/config/credentials.env ]; then
+  # shellcheck disable=SC1091
+  . /opt/cj-odoo/config/credentials.env
+else
+  DB_PASS=$(openssl rand -hex 16)
+  ADMIN_PASS=$(openssl rand -hex 12)
+  cat > /opt/cj-odoo/config/credentials.env <<EOF
+DB_PASS=$DB_PASS
+ADMIN_PASS=$ADMIN_PASS
+EOF
+  chmod 0600 /opt/cj-odoo/config/credentials.env
+fi
+if [ ! -f /opt/cj-odoo/config/odoo.conf ]; then
+  cat > /opt/cj-odoo/config/odoo.conf <<EOF
 [options]
 addons_path = /mnt/extra-addons
 data_dir = /var/lib/odoo
@@ -18,13 +32,31 @@ db_name = odoo
 dbfilter = ^odoo$
 proxy_mode = True
 EOF
-chmod 0644 /opt/cj-odoo/odoo.conf
+  chmod 0644 /opt/cj-odoo/config/odoo.conf
+fi
 docker rm -f cj-odoo-db cj-odoo >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'postgres:16-alpine' '/var/lib/postgresql/data' '/opt/cj-odoo/db' 'cj-odoo-db' '0'
+cj_prepare_dir 'odoo:18.0' '/var/lib/odoo' '/opt/cj-odoo/data' 'cj-odoo-data' '1'
+
 docker run -d --name cj-odoo-db --network cj-odoo --restart unless-stopped \
   -e POSTGRES_USER=odoo \
   -e POSTGRES_PASSWORD="$DB_PASS" \
   -e POSTGRES_DB=postgres \
-  -v cj-odoo-db:/var/lib/postgresql/data \
+  -v /opt/cj-odoo/db:/var/lib/postgresql/data \
   postgres:16-alpine
 ready=0
 for _ in $(seq 1 60); do
@@ -36,16 +68,16 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" -ne 1 ]; then echo "the Odoo database did not become ready" >&2; exit 1; fi
 docker run --rm --network cj-odoo \
-  -v cj-odoo-data:/var/lib/odoo \
-  -v /opt/cj-odoo/odoo.conf:/etc/odoo/odoo.conf:ro \
+  -v /opt/cj-odoo/data:/var/lib/odoo \
+  -v /opt/cj-odoo/config:/etc/odoo:ro \
   -e HOST=cj-odoo-db \
   -e USER=odoo \
   -e PASSWORD="$DB_PASS" \
   odoo:18.0 odoo -d odoo -i base --without-demo=all --stop-after-init
 docker run -d --name cj-odoo --network cj-odoo --restart unless-stopped \
   -p 80:8069 \
-  -v cj-odoo-data:/var/lib/odoo \
-  -v /opt/cj-odoo/odoo.conf:/etc/odoo/odoo.conf:ro \
+  -v /opt/cj-odoo/data:/var/lib/odoo \
+  -v /opt/cj-odoo/config:/etc/odoo:ro \
   -e HOST=cj-odoo-db \
   -e USER=odoo \
   -e PASSWORD="$DB_PASS" \

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "python-website",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Python website",
   "category": "Website",
   "description": "Flask application served by Gunicorn on port 80, managed by systemd. A mounted volume folder becomes the editable website source (index.html/static files or a Flask app.py).",
@@ -20,5 +20,12 @@
     "flask"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/flask.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "site",
+      "path": "/opt/cj-python-site",
+      "description": "Website source: a Flask app.py or static index.html and asset files."
+    }
+  ]
 }

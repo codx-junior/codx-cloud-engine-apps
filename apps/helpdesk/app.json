@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "helpdesk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Helpdesk",
   "category": "Support",
   "description": "FreeScout shared inbox and helpdesk with MariaDB, a generated administrator account and automatic first-run setup. Handles customer email as tickets.",
@@ -23,5 +23,22 @@
     "service"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/helpdesk.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-helpdesk/db",
+      "description": "MariaDB database with conversations, tickets, users and configuration."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-helpdesk/data",
+      "description": "FreeScout application data and attachments."
+    },
+    {
+      "id": "logs",
+      "path": "/opt/cj-helpdesk/logs",
+      "description": "FreeScout application logs."
+    }
+  ]
 }

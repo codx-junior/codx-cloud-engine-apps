@@ -7,9 +7,25 @@ for _ in $(seq 1 60); do
 done
 ADMIN_PASS=$(openssl rand -hex 12)
 docker rm -f cj-pocketbase >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'ghcr.io/muchobien/pocketbase:latest' '/pb_data' '/opt/cj-pocketbase/data' 'cj-pocketbase-data' '1'
+
 docker run -d --name cj-pocketbase --restart unless-stopped \
   -p 80:8090 \
-  -v cj-pocketbase-data:/pb_data \
+  -v /opt/cj-pocketbase/data:/pb_data \
   -e PB_HOST=0.0.0.0 \
   -e PB_PORT=8090 \
   -e PB_ADMIN_EMAIL="admin@$CJ_HOSTNAME" \

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "crm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "CRM",
   "category": "CRM",
   "description": "EspoCRM for leads, contacts, companies and a sales pipeline. MariaDB-backed with a generated administrator account and background daemon.",
@@ -23,5 +23,27 @@
     "customers"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/crm.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-crm/db",
+      "description": "MariaDB database with leads, contacts, deals and accounts."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-crm/data",
+      "description": "EspoCRM data files and cached records."
+    },
+    {
+      "id": "custom",
+      "path": "/opt/cj-crm/custom",
+      "description": "Custom EspoCRM code and customisations."
+    },
+    {
+      "id": "client-custom",
+      "path": "/opt/cj-crm/client-custom",
+      "description": "Custom client-side EspoCRM files."
+    }
+  ]
 }

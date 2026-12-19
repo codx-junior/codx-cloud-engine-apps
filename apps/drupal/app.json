@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "drupal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Drupal",
   "category": "CMS",
   "description": "Drupal with MySQL for enterprise content, business websites and structured publishing. The installer prepares the database and opens the setup wizard.",
@@ -23,5 +23,32 @@
     "blog"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/drupal.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-drupal/db",
+      "description": "MySQL database with content, users, configuration and taxonomy."
+    },
+    {
+      "id": "modules",
+      "path": "/opt/cj-drupal/modules",
+      "description": "Installed and custom Drupal modules."
+    },
+    {
+      "id": "profiles",
+      "path": "/opt/cj-drupal/profiles",
+      "description": "Drupal installation profiles."
+    },
+    {
+      "id": "themes",
+      "path": "/opt/cj-drupal/themes",
+      "description": "Installed and custom Drupal themes."
+    },
+    {
+      "id": "sites",
+      "path": "/opt/cj-drupal/sites",
+      "description": "Site configuration, uploads and multi-site data."
+    }
+  ]
 }

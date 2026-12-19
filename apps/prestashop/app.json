@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "prestashop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "PrestaShop",
   "category": "E-commerce",
   "description": "PrestaShop storefront with MySQL and automatic installation. Includes a generated administrator login and a back office for products, orders and payments.",
@@ -21,8 +21,21 @@
     "store",
     "sales",
     "shop",
-    "payments"
+    "payments",
+    "starter-kit"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/prestashop.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-prestashop/db",
+      "description": "MySQL database with products, orders, customers and settings."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-prestashop/html",
+      "description": "PrestaShop application files, product images and uploaded content."
+    }
+  ]
 }

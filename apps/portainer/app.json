@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "portainer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Portainer",
   "category": "Containers",
   "description": "Portainer CE for managing the server Docker daemon. Open it to create the first admin.",
@@ -20,5 +20,12 @@
     "admin"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/portainer.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-portainer/data",
+      "description": "Portainer users, environments, stacks and configuration."
+    }
+  ]
 }

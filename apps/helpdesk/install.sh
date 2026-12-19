@@ -10,12 +10,30 @@ DB_PASS=$(openssl rand -hex 16)
 DB_ROOT=$(openssl rand -hex 16)
 ADMIN_PASS=$(openssl rand -hex 12)
 docker rm -f cj-helpdesk-db cj-helpdesk >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'mariadb:latest' '/var/lib/mysql' '/opt/cj-helpdesk/db' 'cj-helpdesk-db' '0'
+cj_prepare_dir 'nfrastack/freescout:latest' '/data' '/opt/cj-helpdesk/data' 'cj-helpdesk-data' '1'
+cj_prepare_dir 'nfrastack/freescout:latest' '/logs' '/opt/cj-helpdesk/logs' 'cj-helpdesk-logs' '1'
+
 docker run -d --name cj-helpdesk-db --network cj-helpdesk --restart unless-stopped \
   -e MARIADB_ROOT_PASSWORD="$DB_ROOT" \
   -e MARIADB_DATABASE=freescout \
   -e MARIADB_USER=freescout \
   -e MARIADB_PASSWORD="$DB_PASS" \
-  -v cj-helpdesk-db:/var/lib/mysql \
+  -v /opt/cj-helpdesk/db:/var/lib/mysql \
   mariadb:latest
 ready=0
 for _ in $(seq 1 60); do
@@ -28,8 +46,8 @@ done
 if [ "$ready" -ne 1 ]; then echo "the helpdesk database did not become ready" >&2; exit 1; fi
 docker run -d --name cj-helpdesk --network cj-helpdesk --restart unless-stopped \
   -p 80:80 \
-  -v cj-helpdesk-data:/data \
-  -v cj-helpdesk-logs:/logs \
+  -v /opt/cj-helpdesk/data:/data \
+  -v /opt/cj-helpdesk/logs:/logs \
   -e SETUP_TYPE=AUTO \
   -e ADMIN_EMAIL="admin@$CJ_HOSTNAME" \
   -e ADMIN_FIRST_NAME=Admin \

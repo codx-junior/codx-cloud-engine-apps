@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "umami",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Umami",
   "category": "Analytics",
   "description": "Umami privacy-first website analytics with real-time visitors, pageviews, sources, events and funnels. Runs with PostgreSQL and a lightweight tracker script.",
@@ -23,5 +23,12 @@
     "marketing"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/umami.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-umami/db",
+      "description": "PostgreSQL database with websites, pageviews, events and settings."
+    }
+  ]
 }

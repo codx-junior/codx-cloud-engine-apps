@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "dsh",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "name": "DeepSeek Harness (DSH)",
   "category": "AI",
   "description": "DeepSeek Harness web UI at /dsh behind nginx on port 80, protected by a generated password and a TOTP authenticator gate. Sign-in sessions stay live while active and expire after two days of inactivity. The usage output carries the gate credentials, the 2FA setup key and the tokenized DSH launch URL.",
@@ -35,5 +35,17 @@
       "required": true
     }
   },
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "home",
+      "path": "/var/lib/dsh",
+      "description": "DSH home, model credentials and workspace files."
+    },
+    {
+      "id": "auth",
+      "path": "/var/lib/cj-dsh-auth",
+      "description": "Password and TOTP gate configuration and sessions."
+    }
+  ]
 }

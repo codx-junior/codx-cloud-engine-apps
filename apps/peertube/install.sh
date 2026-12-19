@@ -9,11 +9,30 @@ docker network create cj-peertube >/dev/null 2>&1 || true
 DB_PASS=$(openssl rand -hex 16)
 PEERTUBE_SECRET=$(openssl rand -hex 32)
 docker rm -f cj-peertube-db cj-peertube-redis cj-peertube >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'postgres:17-alpine' '/var/lib/postgresql/data' '/opt/cj-peertube/db' 'cj-peertube-db' '0'
+cj_prepare_dir 'redis:8-alpine' '/data' '/opt/cj-peertube/redis' 'cj-peertube-redis' '0'
+cj_prepare_dir 'chocobozzz/peertube:production' '/data' '/opt/cj-peertube/data' 'cj-peertube-data' '1'
+cj_prepare_dir 'chocobozzz/peertube:production' '/config' '/opt/cj-peertube/config' 'cj-peertube-config' '1'
+
 docker run -d --name cj-peertube-db --network cj-peertube --restart unless-stopped \
   -e POSTGRES_DB=peertube \
   -e POSTGRES_USER=peertube \
   -e POSTGRES_PASSWORD="$DB_PASS" \
-  -v cj-peertube-db:/var/lib/postgresql/data \
+  -v /opt/cj-peertube/db:/var/lib/postgresql/data \
   postgres:17-alpine
 ready=0
 for _ in $(seq 1 60); do
@@ -25,12 +44,12 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" -ne 1 ]; then echo "the PeerTube database did not become ready" >&2; exit 1; fi
 docker run -d --name cj-peertube-redis --network cj-peertube --restart unless-stopped \
-  -v cj-peertube-redis:/data \
+  -v /opt/cj-peertube/redis:/data \
   redis:8-alpine
 docker run -d --name cj-peertube --network cj-peertube --restart unless-stopped \
   -p 80:9000 \
-  -v cj-peertube-data:/data \
-  -v cj-peertube-config:/config \
+  -v /opt/cj-peertube/data:/data \
+  -v /opt/cj-peertube/config:/config \
   -e PEERTUBE_WEBSERVER_HOSTNAME="$CJ_HOSTNAME" \
   -e PEERTUBE_WEBSERVER_PORT=443 \
   -e PEERTUBE_WEBSERVER_HTTPS=true \

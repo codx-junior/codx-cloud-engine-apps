@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "chatwoot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Chatwoot",
   "category": "Support",
   "description": "Chatwoot live chat, shared inbox, website widget and omnichannel customer conversations. Runs with PostgreSQL, Redis, Rails and a Sidekiq worker.",
@@ -23,5 +23,22 @@
     "inbox"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/chatwoot.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-chatwoot/db",
+      "description": "PostgreSQL database with conversations, contacts and settings."
+    },
+    {
+      "id": "redis",
+      "path": "/opt/cj-chatwoot/redis",
+      "description": "Redis data for background jobs and caching."
+    },
+    {
+      "id": "storage",
+      "path": "/opt/cj-chatwoot/storage",
+      "description": "Chatwoot attachments, exports and other storage files."
+    }
+  ]
 }

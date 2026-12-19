@@ -20,11 +20,32 @@ system.forceSearchAttributesCacheRefreshOnRead:
     constraints: {}
 YAML
 docker rm -f cj-postiz-db cj-postiz-redis cj-postiz-temporal-db cj-postiz-es cj-postiz-temporal cj-postiz >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'postgres:17-alpine' '/var/lib/postgresql/data' '/opt/cj-postiz/db' 'cj-postiz-db' '0'
+cj_prepare_dir 'redis:7.2' '/data' '/opt/cj-postiz/redis' 'cj-postiz-redis' '0'
+cj_prepare_dir 'postgres:16' '/var/lib/postgresql/data' '/opt/cj-postiz/temporal-db' 'cj-postiz-temporal-db' '0'
+cj_prepare_dir 'elasticsearch:7.17.27' '/usr/share/elasticsearch/data' '/opt/cj-postiz/es' 'cj-postiz-es' '0'
+cj_prepare_dir 'ghcr.io/gitroomhq/postiz-app:latest' '/config' '/opt/cj-postiz/config' 'cj-postiz-config' '1'
+cj_prepare_dir 'ghcr.io/gitroomhq/postiz-app:latest' '/uploads' '/opt/cj-postiz/uploads' 'cj-postiz-uploads' '1'
+
 docker run -d --name cj-postiz-db --network cj-postiz --restart unless-stopped \
   -e POSTGRES_PASSWORD="$DB_PASS" \
   -e POSTGRES_USER=postiz-user \
   -e POSTGRES_DB=postiz-db-local \
-  -v cj-postiz-db:/var/lib/postgresql/data \
+  -v /opt/cj-postiz/db:/var/lib/postgresql/data \
   postgres:17-alpine
 ready=0
 for _ in $(seq 1 60); do
@@ -36,7 +57,7 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" -ne 1 ]; then echo "the Postiz database did not become ready" >&2; exit 1; fi
 docker run -d --name cj-postiz-redis --network cj-postiz --restart unless-stopped \
-  -v cj-postiz-redis:/data \
+  -v /opt/cj-postiz/redis:/data \
   redis:7.2
 ready=0
 for _ in $(seq 1 60); do
@@ -50,7 +71,7 @@ if [ "$ready" -ne 1 ]; then echo "the Postiz Redis did not become ready" >&2; ex
 docker run -d --name cj-postiz-temporal-db --network cj-postiz --restart unless-stopped \
   -e POSTGRES_PASSWORD="$TEMPORAL_PASS" \
   -e POSTGRES_USER=temporal \
-  -v cj-postiz-temporal-db:/var/lib/postgresql/data \
+  -v /opt/cj-postiz/temporal-db:/var/lib/postgresql/data \
   postgres:16
 ready=0
 for _ in $(seq 1 60); do
@@ -65,7 +86,7 @@ docker run -d --name cj-postiz-es --network cj-postiz --restart unless-stopped \
   -e discovery.type=single-node \
   -e ES_JAVA_OPTS="-Xms256m -Xmx256m" \
   -e xpack.security.enabled=false \
-  -v cj-postiz-es:/usr/share/elasticsearch/data \
+  -v /opt/cj-postiz/es:/usr/share/elasticsearch/data \
   elasticsearch:7.17.27
 sleep 15
 docker run -d --name cj-postiz-temporal --network cj-postiz --restart unless-stopped \
@@ -92,8 +113,8 @@ done
 if [ "$ready" -ne 1 ]; then echo "the Postiz workflow engine did not become ready" >&2; exit 1; fi
 docker run -d --name cj-postiz --network cj-postiz --restart unless-stopped \
   -p 80:5000 \
-  -v cj-postiz-config:/config \
-  -v cj-postiz-uploads:/uploads \
+  -v /opt/cj-postiz/config:/config \
+  -v /opt/cj-postiz/uploads:/uploads \
   -e MAIN_URL="https://$CJ_HOSTNAME" \
   -e FRONTEND_URL="https://$CJ_HOSTNAME" \
   -e NEXT_PUBLIC_BACKEND_URL="https://$CJ_HOSTNAME/api" \

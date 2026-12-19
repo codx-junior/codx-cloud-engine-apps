@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "docker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Docker host",
   "category": "Containers",
   "description": "Docker Engine installed and enabled. No web front door; use the server SSH access to run containers.",
@@ -20,5 +20,12 @@
     "host"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/docker.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/var/lib/docker",
+      "description": "Docker images, containers, volumes and build cache."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "castopod",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Castopod",
   "category": "Podcasting",
   "description": "Castopod podcasting platform with MySQL, Redis and ActivityPub federation. Publish episodes, host audio and video clips and manage subscribers from one place.",
@@ -21,8 +21,26 @@
     "podcast",
     "audio",
     "video",
-    "federation"
+    "federation",
+    "starter-kit"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/castopod.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-castopod/db",
+      "description": "MariaDB database with podcast episodes, accounts and settings."
+    },
+    {
+      "id": "redis",
+      "path": "/opt/cj-castopod/redis",
+      "description": "Redis data for queues and caching."
+    },
+    {
+      "id": "media",
+      "path": "/opt/cj-castopod/media",
+      "description": "Published podcast audio, video and cover media."
+    }
+  ]
 }

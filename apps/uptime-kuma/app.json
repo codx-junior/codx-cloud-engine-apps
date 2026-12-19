@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "uptime-kuma",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Uptime Kuma",
   "category": "Monitoring",
   "description": "Uptime Kuma self-hosted monitoring. Persists its SQLite data and asks for the admin on first visit.",
@@ -20,5 +20,12 @@
     "status"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/uptimekuma.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-uptime-kuma/data",
+      "description": "Uptime Kuma SQLite database with monitors, notifications and settings."
+    }
+  ]
 }

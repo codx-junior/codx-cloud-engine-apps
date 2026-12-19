@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "codx-junior",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "codx-junior",
   "category": "AI",
   "description": "The codx-junior workspace from the published codxjuniorai/codx-junior image, served on port 80.",
@@ -20,5 +20,17 @@
     "agents"
   ],
   "logo_url": "https://www.codx-junior.ai/logo-project.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "config",
+      "path": "/etc/codx-junior",
+      "description": "codx-junior settings and generated credentials."
+    },
+    {
+      "id": "projects",
+      "path": "/opt/codx-junior/projects",
+      "description": "codx-junior projects and workspace data."
+    }
+  ]
 }

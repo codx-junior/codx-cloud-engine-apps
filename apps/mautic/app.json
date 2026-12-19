@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "mautic",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Mautic",
   "category": "Marketing",
   "description": "Mautic marketing automation for lead nurturing, campaigns, email sequences, forms and landing pages. Runs with MySQL, web, cron and queue worker containers.",
@@ -23,5 +23,32 @@
     "leads"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/mautic.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "database",
+      "path": "/opt/cj-mautic/db",
+      "description": "MySQL database with contacts, campaigns, segments, emails and settings."
+    },
+    {
+      "id": "config",
+      "path": "/opt/cj-mautic/config",
+      "description": "Mautic configuration and generated secrets."
+    },
+    {
+      "id": "logs",
+      "path": "/opt/cj-mautic/logs",
+      "description": "Mautic application logs."
+    },
+    {
+      "id": "files",
+      "path": "/opt/cj-mautic/files",
+      "description": "Mautic uploaded files and attachments."
+    },
+    {
+      "id": "images",
+      "path": "/opt/cj-mautic/images",
+      "description": "Mautic uploaded images."
+    }
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "odoo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Odoo Business Suite",
   "category": "Business suite",
   "description": "Odoo Community for CRM, sales, invoicing, accounting, inventory, projects, website and more. PostgreSQL-backed with a prepared database and generated administrator login.",
@@ -24,5 +24,22 @@
     "sales"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/odoo.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "config",
+      "path": "/opt/cj-odoo/config",
+      "description": "Odoo configuration file with addons path, database and admin settings."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-odoo/data",
+      "description": "Odoo filestore, attachments, sessions and module data."
+    },
+    {
+      "id": "database",
+      "path": "/opt/cj-odoo/db",
+      "description": "PostgreSQL database with CRM, sales, invoices, inventory and accounting data."
+    }
+  ]
 }

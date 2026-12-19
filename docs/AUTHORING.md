@@ -80,6 +80,23 @@ install script receives every declared variable in its environment, for example
 `$CODX_JUNIOR_AI_URL`. Add the `env` object yourself; `scripts/new-app.sh` does
 not scaffold it yet. See [Environment variables and AI](ENV.md).
 
+## Declare persistent folders
+
+List the guest folders that hold important data in `app.json` `folders` so an
+operator or portal can map a server volume or host share onto them:
+
+```json
+"folders": [
+  { "id": "site", "path": "/opt/cj-my-site", "description": "Website source and uploaded content." },
+  { "id": "data", "path": "/opt/cj-my-app/data", "description": "Application data." }
+]
+```
+
+Use absolute paths, stable lowercase `id`s, and make the install script write
+the important data to exactly these paths (not only to Docker named volumes).
+The engine mounts a mapping before the installer runs and before the app
+starts on every boot. See [Persistent folders](FORMAT.md#persistent-folders).
+
 ## Create a migration
 
 ```bash

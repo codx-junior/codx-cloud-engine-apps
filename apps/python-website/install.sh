@@ -1,33 +1,48 @@
 #!/bin/bash
 apt-get update
 apt-get install -y python3-flask gunicorn curl
-APP_DIR=/opt/cj-python-site
-mkdir -p "$APP_DIR"
+RUNTIME=/opt/cj-python-runtime
+SITE=/opt/cj-python-site
+mkdir -p "$RUNTIME" "$SITE"
 
-# The website source can be the customer's mounted volume folder. The cloud
-# engine advertises every mount in /run/cj-config/mounts.json; when no folder is
-# mounted we keep serving the bundled /opt/cj-python-site app.
-cat > "$APP_DIR/source_dir.py" <<'PY'
+# The site folder is declared in app.json and can be mapped to a server volume
+# or host share. Keep user files when a mapped folder already contains a site.
+if [ ! -f "$SITE/index.html" ] && [ ! -f "$SITE/app.py" ]; then
+  cat > "$SITE/index.html" <<HTML
+<!doctype html>
+<html><head><meta charset="utf-8"><title>$CJ_HOSTNAME</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:760px;margin:4rem auto;padding:0 1rem">
+<h1>It works</h1>
+<p>Python website on <strong>$CJ_HOSTNAME</strong>.</p>
+<p>Put <code>index.html</code> and static files in <code>/opt/cj-python-site</code>,
+or add a Flask <code>app.py</code> there.</p>
+</body></html>
+HTML
+fi
+
+cat > "$RUNTIME/source_dir.py" <<'PY'
 """Resolve the editable website source directory.
 
-The cloud engine mounts customer volume folders under /mnt/... and lists them
-in /run/cj-config/mounts.json. A mounted folder that contains a Flask app.py or
-an index.html is the website source; /opt/cj-python-site is the fallback.
+/opt/cj-python-site is the declared app folder and the primary source. Mounts
+created with an older release may still target another folder listed in
+/run/cj-config/mounts.json; those are checked after the declared folder.
 """
 import json
 import os
 
 MOUNTS_CONFIG = os.environ.get("CJ_MOUNTS_CONFIG", "/run/cj-config/mounts.json")
-DEFAULT_SOURCE = "/opt/cj-python-site"
+SITE_DIR = os.environ.get("CJ_SITE_DIR", "/opt/cj-python-site")
 
 
 def mounted_targets():
+    targets = []
+    if SITE_DIR.startswith("/") and os.path.isdir(SITE_DIR):
+        targets.append(SITE_DIR)
     try:
         with open(MOUNTS_CONFIG, encoding="utf-8") as handle:
             payload = json.load(handle)
     except (OSError, ValueError):
-        return []
-    targets = []
+        payload = {}
     for mount in payload.get("mounts", []) or []:
         target = str(mount.get("target") or "").strip()
         if target.startswith("/") and target not in targets and os.path.isdir(target):
@@ -36,7 +51,7 @@ def mounted_targets():
 
 
 def app_source():
-    """Directory with a user Flask app.py, when one is mounted."""
+    """Directory with a user Flask app.py, when one is available."""
     for target in mounted_targets():
         if os.path.isfile(os.path.join(target, "app.py")):
             return target
@@ -44,14 +59,14 @@ def app_source():
 
 
 def content_source():
-    """Directory with static website content (index.html), when mounted."""
+    """Directory with static website content (index.html), when available."""
     for target in mounted_targets():
         if os.path.isfile(os.path.join(target, "index.html")):
             return target
     return None
 PY
 
-cat > "$APP_DIR/app.py" <<'PY'
+cat > "$RUNTIME/app.py" <<'PY'
 import os
 
 from flask import Flask, abort, send_from_directory
@@ -60,12 +75,13 @@ from source_dir import content_source
 
 app = Flask(__name__)
 HOSTNAME = os.environ.get("CJ_HOSTNAME", "localhost")
+SITE_DIR = os.environ.get("CJ_SITE_DIR", "/opt/cj-python-site")
 DEFAULT_PAGE = (
     "<!doctype html><html><head><meta charset='utf-8'><title>" + HOSTNAME + "</title></head>"
     "<body style='font-family:system-ui,sans-serif;max-width:760px;margin:4rem auto;padding:0 1rem'>"
     "<h1>It works</h1><p>Python website on <strong>" + HOSTNAME + "</strong>.</p>"
-    "<p>Add <code>index.html</code> or a Flask <code>app.py</code> to the mounted website folder, "
-    "or edit <code>/opt/cj-python-site/app.py</code>.</p></body></html>"
+    "<p>Add <code>index.html</code> or a Flask <code>app.py</code> to "
+    "<code>" + SITE_DIR + "</code>.</p></body></html>"
 )
 
 
@@ -89,19 +105,21 @@ if __name__ == "__main__":
     app.run(host="0.0.0.0", port=80)
 PY
 
-cat > "$APP_DIR/run.sh" <<'SH'
+cat > "$RUNTIME/run.sh" <<'RUN'
 #!/bin/bash
 set -Eeuo pipefail
-APP_DIR=/opt/cj-python-site
-SOURCE="$(cd "$APP_DIR" && python3 -c 'from source_dir import app_source; print(app_source() or "")')"
+RUNTIME=/opt/cj-python-runtime
+SITE=/opt/cj-python-site
+export CJ_SITE_DIR="$SITE"
+SOURCE="$(cd "$RUNTIME" && python3 -c 'from source_dir import app_source; print(app_source() or "")')"
 if [ -n "$SOURCE" ] && [ -f "$SOURCE/app.py" ]; then
   cd "$SOURCE"
   exec /usr/bin/gunicorn --bind 0.0.0.0:80 --workers 2 app:app
 fi
-cd "$APP_DIR"
+cd "$RUNTIME"
 exec /usr/bin/gunicorn --bind 0.0.0.0:80 --workers 2 app:app
-SH
-chmod 755 "$APP_DIR/run.sh"
+RUN
+chmod 755 "$RUNTIME/run.sh"
 
 cat > /etc/systemd/system/cj-python-site.service <<UNIT
 [Unit]
@@ -110,9 +128,10 @@ After=network-online.target cj-shares.service
 Wants=network-online.target cj-shares.service
 
 [Service]
-WorkingDirectory=$APP_DIR
+WorkingDirectory=$RUNTIME
 Environment=CJ_HOSTNAME=$CJ_HOSTNAME
-ExecStart=$APP_DIR/run.sh
+Environment=CJ_SITE_DIR=$SITE
+ExecStart=$RUNTIME/run.sh
 Restart=always
 
 [Install]
@@ -126,7 +145,7 @@ for _ in $(seq 1 60); do
 done
 cat > "$USAGE_FILE" <<EOF
 URL: https://$CJ_HOSTNAME/
-Application directory: /opt/cj-python-site
-Web source: the mounted volume folder when present (index.html or Flask app.py)
+Website source: $SITE (index.html and static files, or a Flask app.py)
+Runtime: $RUNTIME
 Service: cj-python-site
 EOF

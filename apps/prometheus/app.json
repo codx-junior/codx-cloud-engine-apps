@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "prometheus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Prometheus",
   "category": "Monitoring",
   "description": "Prometheus server with a self-scrape configuration and a persistent TSDB volume.",
@@ -20,5 +20,17 @@
     "alerting"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/prometheus.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "config",
+      "path": "/opt/cj-prometheus/config",
+      "description": "Prometheus scrape configuration."
+    },
+    {
+      "id": "data",
+      "path": "/opt/cj-prometheus/data",
+      "description": "Prometheus time-series database (TSDB)."
+    }
+  ]
 }

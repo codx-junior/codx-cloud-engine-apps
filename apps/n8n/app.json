@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "n8n",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "n8n",
   "category": "Automation",
   "description": "n8n workflow automation with persistent data. Creates the owner account in the browser on first visit.",
@@ -20,5 +20,12 @@
     "integrations"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/n8n.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-n8n/data",
+      "description": "n8n workflows, credentials, executions and encryption key."
+    }
+  ]
 }

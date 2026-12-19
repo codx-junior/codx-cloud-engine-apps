@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "nodejs-website",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Node.js website",
   "category": "Website",
   "description": "Node.js 24 application behind nginx, with a systemd service and an easy-to-replace app directory.",
@@ -20,5 +20,12 @@
     "app"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/nodedotjs.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "site",
+      "path": "/opt/cj-node-site",
+      "description": "Website source: server.js, static assets and node application files."
+    }
+  ]
 }

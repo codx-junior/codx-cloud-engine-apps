@@ -132,6 +132,48 @@ for (const dir of appDirs(root)) {
       }
     }
   }
+  if (manifest.folders !== undefined) {
+    if (!Array.isArray(manifest.folders)) fail(label, 'folders must be an array')
+    else {
+      if (manifest.folders.length > 32) fail(label, 'folders can declare at most 32 folders')
+      const seenIds = new Set()
+      const seenPaths = new Set()
+      const reservedRoots = ['/etc', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/boot', '/dev', '/proc', '/sys', '/run', '/root', '/var', '/home']
+      for (const [index, entry] of manifest.folders.entries()) {
+        const where = `folders[${index}]`
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          fail(label, `${where} must be an object`)
+          continue
+        }
+        for (const key of Object.keys(entry)) {
+          if (!['id', 'path', 'description'].includes(key)) fail(label, `${where} has unknown field ${key}`)
+        }
+        const folderId = String(entry.id || '').toLowerCase()
+        if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(folderId)) fail(label, `${where}.id must match [a-z0-9][a-z0-9-]{0,39}`)
+        else if (seenIds.has(folderId)) fail(label, `${where}.id repeats folder ${folderId}`)
+        else seenIds.add(folderId)
+        const rawPath = typeof entry.path === 'string' ? entry.path.trim() : ''
+        if (!rawPath.startsWith('/') || !/^\/[A-Za-z0-9._/-]+$/.test(rawPath)) {
+          fail(label, `${where}.path must be an absolute folder path with letters, numbers, dots, dashes and slashes`)
+        } else {
+          const parts = rawPath.split('/').filter(Boolean)
+          if (parts.some((part) => part === '.' || part === '..')) {
+            fail(label, `${where}.path must not contain . or .. segments`)
+          } else {
+            const folderPath = `/${parts.join('/')}`
+            if (folderPath === '/' || folderPath.length > 128) fail(label, `${where}.path must be an absolute folder path other than /, at most 128 characters`)
+            else if (reservedRoots.includes(folderPath)) fail(label, `${where}.path cannot be a system directory root (${folderPath})`)
+            else if (seenPaths.has(folderPath)) fail(label, `${where}.path repeats folder ${folderPath}`)
+            else seenPaths.add(folderPath)
+          }
+        }
+        if (entry.description !== undefined &&
+            (typeof entry.description !== 'string' || entry.description.length > 500)) {
+          fail(label, `${where}.description must be a string of at most 500 characters`)
+        }
+      }
+    }
+  }
   const install = manifest.install === undefined ? 'install.sh' : manifest.install
   if (typeof install !== 'string') fail(label, 'install must be a relative path')
   else checkScript(`${label} install`, path.resolve(dir, install))

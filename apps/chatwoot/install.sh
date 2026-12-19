@@ -10,11 +10,29 @@ DB_PASS=$(openssl rand -hex 16)
 REDIS_PASS=$(openssl rand -hex 16)
 SECRET_KEY_BASE=$(openssl rand -hex 64)
 docker rm -f cj-chatwoot-db cj-chatwoot-redis cj-chatwoot-sidekiq cj-chatwoot >/dev/null 2>&1 || true
+# Declared folders (app.json) persist important data on the host instead of
+# inside Docker named volumes. If a server volume or host share is mapped to
+# one of these paths, the engine mounts it before this script runs.
+cj_prepare_dir() {
+  image="$1"; source="$2"; target="$3"; legacy="$4"; seed="$5"
+  mkdir -p "$target"
+  if [ -n "$(ls -A "$target" 2>/dev/null)" ]; then return 0; fi
+  if [ -n "$legacy" ] && docker volume inspect "$legacy" >/dev/null 2>&1; then
+    docker run --rm --entrypoint sh -v "$legacy:/from:ro" -v "$target:/to" "$image" -c 'cp -a /from/. /to/' >/dev/null 2>&1 || true
+  fi
+  if [ "$seed" = "1" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+    docker run --rm --entrypoint sh "$image" -c "if [ -d '$source' ]; then tar -C '$source' -cf - .; fi" 2>/dev/null | tar -C "$target" -xf - 2>/dev/null || true
+  fi
+}
+cj_prepare_dir 'pgvector/pgvector:pg16' '/var/lib/postgresql/data' '/opt/cj-chatwoot/db' 'cj-chatwoot-db' '0'
+cj_prepare_dir 'redis:alpine' '/data' '/opt/cj-chatwoot/redis' 'cj-chatwoot-redis' '0'
+cj_prepare_dir 'chatwoot/chatwoot:latest' '/app/storage' '/opt/cj-chatwoot/storage' 'cj-chatwoot-storage' '1'
+
 docker run -d --name cj-chatwoot-db --network cj-chatwoot --restart unless-stopped \
   -e POSTGRES_DB=chatwoot \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD="$DB_PASS" \
-  -v cj-chatwoot-db:/var/lib/postgresql/data \
+  -v /opt/cj-chatwoot/db:/var/lib/postgresql/data \
   pgvector/pgvector:pg16
 ready=0
 for _ in $(seq 1 60); do
@@ -26,7 +44,7 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" -ne 1 ]; then echo "the Chatwoot database did not become ready" >&2; exit 1; fi
 docker run -d --name cj-chatwoot-redis --network cj-chatwoot --restart unless-stopped \
-  -v cj-chatwoot-redis:/data \
+  -v /opt/cj-chatwoot/redis:/data \
   redis:alpine \
   sh -c "redis-server --requirepass '$REDIS_PASS'"
 ready=0
@@ -59,20 +77,20 @@ CHATWOOT_ENV=(
   -e ENABLE_PUSH_RELAY_SERVER=false
 )
 docker run --rm --network cj-chatwoot \
-  -v cj-chatwoot-storage:/app/storage \
+  -v /opt/cj-chatwoot/storage:/app/storage \
   "${CHATWOOT_ENV[@]}" \
   --entrypoint docker/entrypoints/rails.sh \
   chatwoot/chatwoot:latest \
   bundle exec rails db:chatwoot_prepare
 docker run -d --name cj-chatwoot --network cj-chatwoot --restart unless-stopped \
   -p 80:3000 \
-  -v cj-chatwoot-storage:/app/storage \
+  -v /opt/cj-chatwoot/storage:/app/storage \
   "${CHATWOOT_ENV[@]}" \
   --entrypoint docker/entrypoints/rails.sh \
   chatwoot/chatwoot:latest \
   bundle exec rails s -p 3000 -b 0.0.0.0
 docker run -d --name cj-chatwoot-sidekiq --network cj-chatwoot --restart unless-stopped \
-  -v cj-chatwoot-storage:/app/storage \
+  -v /opt/cj-chatwoot/storage:/app/storage \
   "${CHATWOOT_ENV[@]}" \
   --entrypoint docker/entrypoints/rails.sh \
   chatwoot/chatwoot:latest \

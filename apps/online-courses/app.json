@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "online-courses",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Online Courses",
   "category": "Education",
   "description": "WordPress with Tutor LMS installed and active, nginx, PHP-FPM and MariaDB. Create courses, lessons, quizzes and sell access from one admin.",
@@ -20,8 +20,21 @@
     "courses",
     "education",
     "training",
-    "membership"
+    "membership",
+    "starter-kit"
   ],
   "logo_url": "https://www.codx-junior.ai/engine-apps/online-courses.svg",
-  "install": "install.sh"
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "site",
+      "path": "/var/www/wordpress",
+      "description": "WordPress files, Tutor LMS courses, lessons, quizzes and uploads."
+    },
+    {
+      "id": "database",
+      "path": "/var/lib/mysql",
+      "description": "MariaDB database with course content, enrollments, users and settings."
+    }
+  ]
 }
