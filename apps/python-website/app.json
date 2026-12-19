@@ -1,10 +1,10 @@
 {
   "format": 1,
   "id": "python-website",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Python website",
   "category": "Website",
-  "description": "Flask application served by Gunicorn on port 80, managed by systemd.",
+  "description": "Flask application served by Gunicorn on port 80, managed by systemd. A mounted volume folder becomes the editable website source (index.html/static files or a Flask app.py).",
   "image": "ubuntu-24.04",
   "port": 80,
   "defaults": {
