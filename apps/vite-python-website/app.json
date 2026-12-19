@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "vite-python-website",
+  "version": "1.0.0",
+  "name": "Website (Vite + Python)",
+  "category": "Website",
+  "description": "Development website with a Vite frontend and Python API, served from mounted source folders.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 2,
+    "memory": 4,
+    "disk": 40
+  },
+  "website": "https://vite.dev",
+  "documentation": "https://fastapi.tiangolo.com",
+  "tags": [
+    "website",
+    "vite",
+    "python",
+    "docker",
+    "development"
+  ],
+  "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/vite.svg",
+  "folders": [
+    {
+      "id": "client",
+      "path": "/opt/cj-website/client",
+      "description": "Vite frontend source: index.html, src and public assets."
+    },
+    {
+      "id": "api",
+      "path": "/opt/cj-website/api",
+      "description": "Python API source: FastAPI application and local modules."
+    }
+  ],
+  "install": "install.sh",
+  "migrations": []
+}
