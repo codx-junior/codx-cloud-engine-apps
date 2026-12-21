@@ -21,7 +21,7 @@ import retouch
 import makeup
 import pipeline
 
-APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.0")
+APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.1")
 DATA_DIR = Path(os.environ.get("PHOTO_EDITOR_DATA_DIR", "/var/lib/cj-photo-editor"))
 JOBS_DIR = DATA_DIR / "jobs"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -209,6 +209,19 @@ def _index():
     return send_from_directory(STATIC_DIR, "index.html", max_age=0)
 
 
+@app.get("/docs")
+@app.get("/docs/")
+def _docs():
+    return send_from_directory(STATIC_DIR, "docs.html", max_age=60)
+
+
+@app.get("/openapi.json")
+def _openapi():
+    return send_from_directory(
+        STATIC_DIR, "openapi.json", mimetype="application/json", max_age=60
+    )
+
+
 @app.get("/static/<path:filename>")
 def _static(filename: str):
     return send_from_directory(STATIC_DIR, filename, max_age=300)
@@ -253,6 +266,8 @@ def _info():
                 "ai_configured": bool(config.api_key),
                 "vision_enabled": config.vision,
             },
+            "docs_url": "/docs",
+            "openapi_url": "/openapi.json",
             "privacy": (
                 "A downscaled preview is sent to the configured AI endpoint for planning. "
                 "The full-resolution photo is processed by this service."

@@ -1,0 +1,496 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Codx Photo Editor API",
+    "version": "0.2.1",
+    "summary": "Deterministic, AI-planned photo retouching with makeup and Instagram export.",
+    "description": "Upload one base photo and a natural-language request. An OpenAI-compatible planner proposes a typed EditScript; the service validates it and renders only allowlisted deterministic operations."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Editor",
+      "description": "Plan, render and inspect edits."
+    },
+    {
+      "name": "Jobs",
+      "description": "Stored versions and downloads."
+    },
+    {
+      "name": "Discovery",
+      "description": "Public health and documentation."
+    }
+  ],
+  "security": [
+    {
+      "basicAuth": []
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Liveness check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "service": { "type": "string" },
+                    "version": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/docs": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Human-readable API documentation",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "HTML documentation.",
+            "content": {
+              "text/html": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Machine-readable OpenAPI specification",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "This document.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/info": {
+      "get": {
+        "tags": ["Editor"],
+        "summary": "Service capabilities, limits and planner state",
+        "responses": {
+          "200": {
+            "description": "Capability metadata.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Info" }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/edit": {
+      "post": {
+        "tags": ["Editor"],
+        "summary": "Plan and render an edit as a new job",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["photo", "request"],
+                "properties": {
+                  "photo": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "JPEG, PNG or WebP image, maximum 25 MB and 16 megapixels."
+                  },
+                  "request": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "Natural-language edit request."
+                  }
+                }
+              },
+              "encoding": {
+                "photo": {
+                  "contentType": "image/jpeg, image/png, image/webp"
+                },
+                "request": {
+                  "contentType": "text/plain"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A new job. Check supported before using result_url; unsupported requests return only analysis, plan and explanation.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/EditResult" }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "tags": ["Jobs"],
+        "summary": "List recent jobs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent jobs, newest first.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JobList" }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "tags": ["Jobs"],
+        "summary": "Get stored job detail",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored job metadata, analysis and plan.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/original": {
+      "get": {
+        "tags": ["Jobs"],
+        "summary": "Download the normalized original PNG",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Normalized original image.",
+            "content": {
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/result": {
+      "get": {
+        "tags": ["Jobs"],
+        "summary": "Download the rendered PNG",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rendered result image. Dimension changes such as Instagram export are reported in output.",
+            "content": {
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "basicAuth": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Use the editor username and the generated deployment password from the usage output."
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid upload or request.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "HTTP Basic credentials are missing or invalid.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The job, original or result was not found.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The upload exceeds the size limit.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Unexpected service error.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["ok", "error", "message"],
+        "properties": {
+          "ok": { "const": false },
+          "error": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "Info": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "phase": { "type": "integer" },
+          "version": { "type": "string" },
+          "operations": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "face_landmarks": { "type": "boolean" },
+              "makeup": { "type": "boolean" },
+              "instagram_export": { "type": "boolean" }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_upload_mb": { "type": "integer" },
+              "max_pixels": { "type": "integer" },
+              "input_formats": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "request_chars": { "type": "integer" },
+              "output_format": { "type": "string" }
+            }
+          },
+          "planner": {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string" },
+              "model": { "type": "string" },
+              "ai_configured": { "type": "boolean" },
+              "vision_enabled": { "type": "boolean" }
+            }
+          },
+          "docs_url": { "type": "string" },
+          "openapi_url": { "type": "string" },
+          "privacy": { "type": "string" }
+        }
+      },
+      "Operation": {
+        "type": "object",
+        "required": ["op"],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "auto_tune",
+              "face_shadow_lift",
+              "makeup.skin_smooth",
+              "makeup.lip_tint",
+              "makeup.blush",
+              "export.instagram_feed"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "description": "Operation-specific parameters. export.instagram_feed takes an empty object."
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "integer" },
+          "intent": { "type": "string" },
+          "summary": { "type": "string" },
+          "unsupported": { "type": "boolean" },
+          "unsupported_reason": { "type": "string" },
+          "ops": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Operation" }
+          }
+        }
+      },
+      "Planner": {
+        "type": "object",
+        "properties": {
+          "provider": { "type": "string" },
+          "model": { "type": ["string", "null"] },
+          "used_vision": { "type": "boolean" },
+          "fallback": { "type": "boolean" },
+          "fallback_reason": { "type": ["string", "null"] },
+          "usage": { "type": "object" }
+        }
+      },
+      "EditResult": {
+        "type": "object",
+        "required": ["job_id", "supported", "summary", "analysis", "plan", "planner"],
+        "properties": {
+          "job_id": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "request": { "type": "string" },
+          "supported": { "type": "boolean" },
+          "summary": { "type": "string" },
+          "message": { "type": "string" },
+          "analysis": { "type": "object" },
+          "plan": { "$ref": "#/components/schemas/Plan" },
+          "planner": { "$ref": "#/components/schemas/Planner" },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string",
+                "description": "JPEG data URI."
+              },
+              "after": {
+                "type": "string",
+                "description": "JPEG data URI."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "width": { "type": "integer" },
+              "height": { "type": "integer" }
+            }
+          },
+          "result_url": { "type": "string" },
+          "original_url": { "type": "string" }
+        }
+      },
+      "JobList": {
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "job_id": { "type": "string" },
+                "created_at": { "type": "string", "format": "date-time" },
+                "request": { "type": "string" },
+                "supported": { "type": "boolean" },
+                "summary": { "type": "string" },
+                "result_url": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "count": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

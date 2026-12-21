@@ -140,6 +140,36 @@ server {
         proxy_set_header Host $host;
     }
 
+    location = /docs {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:8000/docs;
+        proxy_set_header Host $host;
+    }
+
+    location = /docs/ {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:8000/docs/;
+        proxy_set_header Host $host;
+    }
+
+    location = /openapi.json {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:8000/openapi.json;
+        proxy_set_header Host $host;
+    }
+
+    location = /static/docs.css {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:8000/static/docs.css;
+        proxy_set_header Host $host;
+    }
+
+    location = /static/favicon.svg {
+        auth_basic off;
+        proxy_pass http://127.0.0.1:8000/static/favicon.svg;
+        proxy_set_header Host $host;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;

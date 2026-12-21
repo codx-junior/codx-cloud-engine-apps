@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "photo-editor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "name": "Photo Editor Phase 2",
   "category": "Photos",
   "description": "AI-planned, deterministic photo retouching on a web canvas. Phase 2 adds landmark-based skin smoothing, lip tint, blush and a face-aware 4:5 Instagram export alongside auto tune and face-shadow lifting. An OpenAI-compatible planner generates a typed EditScript and the server renders it with OpenCV, MediaPipe and Pillow. The service is protected by HTTP basic auth.",
@@ -12,8 +12,8 @@
     "memory": 4,
     "disk": 40
   },
-  "website": "https://github.com/codx-junior/codx-cloud-engine-apps",
-  "documentation": "https://github.com/codx-junior/codx-cloud-engine-apps",
+  "website": "https://photo-editor.codx-junior.ai/",
+  "documentation": "https://photo-editor.codx-junior.ai/docs",
   "tags": [
     "photos",
     "image-editor",

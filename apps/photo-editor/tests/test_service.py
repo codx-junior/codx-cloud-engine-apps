@@ -339,6 +339,25 @@ class ApiTests(unittest.TestCase):
             ],
         )
         self.assertEqual(info.get_json()["phase"], 2)
+        self.assertEqual(info.get_json()["docs_url"], "/docs")
+        self.assertEqual(info.get_json()["openapi_url"], "/openapi.json")
+
+    def test_public_docs_and_openapi(self):
+        docs = self.client.get("/docs")
+        self.assertEqual(docs.status_code, 200)
+        self.assertEqual(docs.mimetype, "text/html")
+        self.assertIn(b"API reference", docs.data)
+        docs.close()
+        schema_response = self.client.get("/openapi.json")
+        self.assertEqual(schema_response.status_code, 200)
+        schema = schema_response.get_json()
+        self.assertEqual(schema["openapi"], "3.1.0")
+        self.assertEqual(schema["info"]["version"], service.APP_VERSION)
+        self.assertIn("/api/v1/edit", schema["paths"])
+        self.assertEqual(
+            schema["components"]["securitySchemes"]["basicAuth"]["scheme"], "basic"
+        )
+        schema_response.close()
 
     def test_fallback_edit_returns_script_and_preview(self):
         rgb = gradient_image(320, 240)

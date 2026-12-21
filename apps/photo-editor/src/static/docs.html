@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#151515">
+    <title>Codx Photo Editor API Docs</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/docs.css">
+  </head>
+  <body>
+    <header class="doc-topbar">
+      <a class="doc-brand" href="/">
+        <span class="mark" aria-hidden="true">cx</span>
+        <span>Codx Photo Editor</span>
+      </a>
+      <nav class="doc-nav" aria-label="Documentation links">
+        <a href="/">Editor</a>
+        <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>
+      </nav>
+    </header>
+
+    <main class="doc-shell">
+      <header class="doc-hero">
+        <p class="eyebrow">Phase 2 · API reference</p>
+        <h1>Build with the photo editor.</h1>
+        <p class="lead">
+          Send one base photo and a natural-language request. The service asks an
+          OpenAI-compatible planner for a typed <code>EditScript</code>, validates it,
+          and renders it deterministically with OpenCV, MediaPipe and Pillow.
+        </p>
+        <div class="hero-links">
+          <a class="button primary" href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.1 spec</a>
+          <a class="button ghost" href="/">Open the editor</a>
+        </div>
+      </header>
+
+      <section id="authentication">
+        <h2>Authentication</h2>
+        <p>
+          Every endpoint except <code>/healthz</code>, <code>/docs</code> and
+          <code>/openapi.json</code> uses HTTP Basic Authentication. Use the
+          <code>editor</code> username and the generated password from the deployment's
+          usage output.
+        </p>
+        <pre><code>curl -u 'editor:&lt;password&gt;' \
+  http://&lt;this-host&gt;/api/v1/info</code></pre>
+        <div class="callout">
+          The base URL is the origin serving this page. All paths below are relative to it.
+        </div>
+      </section>
+
+      <section id="quickstart">
+        <h2>Quickstart</h2>
+        <p>Upload a photo with a natural-language edit request:</p>
+        <pre><code>curl -u 'editor:&lt;password&gt;' \
+  -F 'photo=@portrait.jpg' \
+  -F 'request=Apply natural face makeup with a soft rose lip tint and blush.' \
+  http://&lt;this-host&gt;/api/v1/edit</code></pre>
+        <p>
+          The response contains a new <code>job_id</code>, the deterministic plan,
+          planner metadata, before/after previews and authenticated download URLs.
+          When the plan includes operations that change dimensions, <code>output</code>
+          reports the final width and height.
+        </p>
+      </section>
+
+      <section id="endpoints">
+        <h2>Endpoints</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Method</th><th>Path</th><th>Authentication</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>GET</td><td><code>/healthz</code></td><td>None</td><td>Liveness and version</td></tr>
+              <tr><td>GET</td><td><code>/docs</code></td><td>None</td><td>This document</td></tr>
+              <tr><td>GET</td><td><code>/openapi.json</code></td><td>None</td><td>Machine-readable OpenAPI 3.1 schema</td></tr>
+              <tr><td>GET</td><td><code>/api/v1/info</code></td><td>Basic</td><td>Capabilities, limits and planner state</td></tr>
+              <tr><td>POST</td><td><code>/api/v1/edit</code></td><td>Basic</td><td>Plan and render an edit as a new job</td></tr>
+              <tr><td>GET</td><td><code>/api/v1/jobs</code></td><td>Basic</td><td>Recent jobs</td></tr>
+              <tr><td>GET</td><td><code>/api/v1/jobs/{job_id}</code></td><td>Basic</td><td>Stored job metadata and plan</td></tr>
+              <tr><td>GET</td><td><code>/api/v1/jobs/{job_id}/original</code></td><td>Basic</td><td>Normalized original PNG</td></tr>
+              <tr><td>GET</td><td><code>/api/v1/jobs/{job_id}/result</code></td><td>Basic</td><td>Rendered PNG</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="edit-request">
+        <h2>Edit request</h2>
+        <p><code>POST /api/v1/edit</code> accepts <code>multipart/form-data</code>:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Type</th><th>Rules</th></tr></thead>
+            <tbody>
+              <tr><td><code>photo</code></td><td>file</td><td>JPEG, PNG or WebP; up to 25 MB and 16 megapixels</td></tr>
+              <tr><td><code>request</code></td><td>string</td><td>Required; up to 2000 characters</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The planner receives a downscaled preview and deterministic analysis. It can
+          only request operations permitted by the wording of the request. If the model
+          is unavailable or returns invalid/unrequested operations, the service uses a
+          deterministic fallback and reports <code>planner.fallback = true</code>.
+        </p>
+      </section>
+
+      <section id="operations">
+        <h2>Supported operations</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Operation</th><th>Parameters</th><th>Behavior</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><code>auto_tune</code></td>
+                <td><code>style</code>: natural | balanced | vibrant<br><code>strength</code>: 0–1</td>
+                <td>Automatic levels, tone, subtle white balance, color and sharpening with face-aware exposure protection.</td>
+              </tr>
+              <tr>
+                <td><code>face_shadow_lift</code></td>
+                <td><code>strength</code>: 0–1<br><code>feather</code>: 0–1</td>
+                <td>Local shadow lift inside detected face masks, protecting eyes, lips and highlights.</td>
+              </tr>
+              <tr>
+                <td><code>makeup.skin_smooth</code></td>
+                <td><code>strength</code>: 0–1</td>
+                <td>Edge-preserving smoothing only on facial skin; no geometry changes.</td>
+              </tr>
+              <tr>
+                <td><code>makeup.lip_tint</code></td>
+                <td><code>shade</code>: nude | rose | coral | berry | red<br><code>intensity</code>: 0–1</td>
+                <td>Color tint on existing lips, preserving texture and shape.</td>
+              </tr>
+              <tr>
+                <td><code>makeup.blush</code></td>
+                <td><code>shade</code>: peach | rose | terracotta<br><code>intensity</code>: 0–1</td>
+                <td>Soft cheek tint; no contour changes.</td>
+              </tr>
+              <tr>
+                <td><code>export.instagram_feed</code></td>
+                <td>none</td>
+                <td>Face-aware 4:5 crop and 1080×1350 resize. Always runs last.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Request scoping</h3>
+        <ul>
+          <li>A generic “face makeup” request permits the three makeup operations; the planner may choose a natural subset.</li>
+          <li>“Red lips” permits only <code>makeup.lip_tint</code>; “blush” permits only <code>makeup.blush</code>.</li>
+          <li>“For Instagram” or “4:5” permits <code>export.instagram_feed</code>.</li>
+          <li>Operations outside the request are rejected by the validator. Unsupported operations are declined rather than substituted.</li>
+        </ul>
+        <div class="callout warning">
+          Face reshaping, eye makeup, eyeliner, lashes, brows, dress/body fitting,
+          background replacement, inpainting and generative edits are not supported.
+        </div>
+      </section>
+
+      <section id="examples">
+        <h2>Example requests</h2>
+        <div class="examples">
+          <article>
+            <h3>Face makeup</h3>
+            <pre><code>Face makeup. Small changes in the face</code></pre>
+            <p>Plans skin smoothing, lip tint and blush at natural intensities.</p>
+          </article>
+          <article>
+            <h3>Targeted makeup</h3>
+            <pre><code>Give me red lips and blush.</code></pre>
+            <p>Plans only lip tint and blush.</p>
+          </article>
+          <article>
+            <h3>Instagram post</h3>
+            <pre><code>Auto tune this photo, remove the shadows around the face, and export it as a 4:5 Instagram post.</code></pre>
+            <p>Returns a 1080×1350 PNG with the Instagram export applied last.</p>
+          </article>
+          <article>
+            <h3>Out of scope</h3>
+            <pre><code>Apply eye makeup</code></pre>
+            <p>Returns <code>supported: false</code> with an explanation; no partial edit is substituted.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="jobs">
+        <h2>Jobs and downloads</h2>
+        <p>
+          Every edit creates a new job. Originals are preserved. The result is exported
+          as PNG, and <code>output</code> tells you its final dimensions. Authenticated
+          clients can list jobs or fetch job detail, original and result:
+        </p>
+        <pre><code>curl -u 'editor:&lt;password&gt;' \
+  -o edited.png \
+  http://&lt;this-host&gt;/api/v1/jobs/&lt;job_id&gt;/result</code></pre>
+        <p>
+          Jobs are retained on the deployment's data disk until the operator removes them.
+        </p>
+      </section>
+
+      <section id="limits">
+        <h2>Limits and privacy</h2>
+        <ul>
+          <li>Input: JPEG, PNG or WebP; maximum 25 MB and 16 MP; output: PNG.</li>
+          <li>The planner receives a downscaled JPEG preview plus analysis. Full-resolution pixels stay on the service host.</li>
+          <li>Makeup needs a visible face and the MediaPipe Face Landmarker runtime. If it is unavailable, makeup is refused.</li>
+          <li>Shadow lifting is tone/color correction, not relighting or inpainting. The service does not synthesize missing detail.</li>
+          <li>Basic-auth credentials are generated at deployment and shown in the engine usage output.</li>
+        </ul>
+      </section>
+
+      <footer class="doc-footer">
+        <p>
+          Source and operator notes: <a href="https://github.com/codx-junior/codx-cloud-engine-apps/tree/main/apps/photo-editor" target="_blank" rel="noreferrer">codx-cloud-engine-apps / apps / photo-editor</a>.
+        </p>
+        <p>Documented API version: 0.2.1.</p>
+      </footer>
+    </main>
+  </body>
+</html>

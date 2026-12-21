@@ -90,7 +90,7 @@ shown in the engine's usage output.
 ### `GET /healthz`
 
 ```json
-{"ok": true, "service": "cj-photo-editor", "version": "0.2.0"}
+{"ok": true, "service": "cj-photo-editor", "version": "0.2.1"}
 ```
 
 ### `GET /api/v1/info`
@@ -98,6 +98,11 @@ shown in the engine's usage output.
 Returns supported operations, capabilities, limits, planner model/config state
 and a privacy note. `capabilities.makeup` reports whether the MediaPipe
 landmark runtime is available.
+
+### Documentation
+
+- `GET /docs` — public, client-facing documentation page
+- `GET /openapi.json` — public OpenAPI 3.1 schema for the API
 
 ### `POST /api/v1/edit`
 
@@ -212,8 +217,8 @@ bash -n install.sh
 
 `AI_MODEL` must accept OpenAI-style `image_url` content when `AI_VISION=1`.
 
-The Phase 2 app can be deployed as an app source without entering the shared
-catalog:
+The app is part of the official app catalog on `main` and can also be deployed
+from its Phase 2 branch:
 
 ```text
 https://github.com/codx-junior/codx-cloud-engine-apps.git#feat/photo-editor-phase2::apps/photo-editor
