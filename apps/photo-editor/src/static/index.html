@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#151515">
+    <title>Codx Photo Editor · Phase 1</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">cx</span>
+        <span>Codx Photo Editor</span>
+        <span class="phase-badge">Phase 1</span>
+      </div>
+      <span class="topbar-note">Deterministic retouching · no generative pixels</span>
+    </header>
+
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">AI plans. The renderer retouches.</p>
+          <h1>Describe the edit.<br>Keep the photo yours.</h1>
+        </div>
+        <p class="lede">
+          Upload a base photo. The AI planner writes a versioned
+          <code>EditScript</code>, then a deterministic renderer applies it.
+          Phase 1 supports <strong>auto tune</strong> and
+          <strong>face-shadow lifting</strong>.
+        </p>
+      </section>
+
+      <section class="workspace" aria-label="Photo editor">
+        <form id="edit-form" class="panel controls">
+          <div class="panel-head">
+            <div>
+              <p class="step">01</p>
+              <h2>Base photo</h2>
+            </div>
+            <span id="file-meta" class="muted">JPEG, PNG, WebP · up to 25 MB</span>
+          </div>
+
+          <label id="drop-zone" class="drop-zone" for="photo">
+            <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+            <span class="drop-icon" aria-hidden="true">+</span>
+            <span class="drop-title">Choose a photo or drop it here</span>
+            <span class="drop-hint">The original stays untouched in storage.</span>
+          </label>
+
+          <img id="local-preview" class="local-preview" alt="Selected photo preview" hidden>
+
+          <div class="prompt-block">
+            <div class="panel-head">
+              <div>
+                <p class="step">02</p>
+                <h2>What should change?</h2>
+              </div>
+            </div>
+
+            <div class="chips" aria-label="Example requests">
+              <button type="button" class="chip" data-prompt="Auto tune this photo to find the best brightness, contrast and color settings.">Auto tune</button>
+              <button type="button" class="chip" data-prompt="Remove the shadows around the face.">Remove face shadows</button>
+              <button type="button" class="chip" data-prompt="Auto tune this photo and remove the shadows around the face.">Both</button>
+            </div>
+
+            <label class="sr-only" for="request">Edit request</label>
+            <textarea id="request" name="request" rows="5" maxlength="2000" placeholder="e.g. Remove the shadows around the face." required></textarea>
+
+            <div class="submit-row">
+              <button id="submit" type="submit" class="primary">Analyze &amp; generate EditScript</button>
+              <button id="reset" type="button" class="ghost">Reset</button>
+            </div>
+            <p id="status" class="status" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+
+        <section id="result-panel" class="panel result" hidden aria-live="polite">
+          <div class="panel-head">
+            <div>
+              <p class="step">03</p>
+              <h2>Result</h2>
+            </div>
+            <a id="download" class="download" href="#" hidden>Download PNG</a>
+          </div>
+
+          <p id="result-summary" class="result-summary"></p>
+          <div id="warning-box" class="notice" hidden></div>
+          <div id="unsupported-box" class="notice warn" hidden></div>
+
+          <div id="compare" class="compare">
+            <figure>
+              <figcaption>Base photo</figcaption>
+              <img id="before" alt="Base photo">
+            </figure>
+            <figure>
+              <figcaption>EditScript result</figcaption>
+              <img id="after" alt="Edited photo">
+            </figure>
+          </div>
+
+          <div id="meta-row" class="meta-row"></div>
+
+          <details>
+            <summary>Generated EditScript</summary>
+            <pre id="script"></pre>
+          </details>
+          <details>
+            <summary>Photo analysis</summary>
+            <pre id="analysis"></pre>
+          </details>
+          <details>
+            <summary>Planner details</summary>
+            <pre id="planner-info"></pre>
+          </details>
+        </section>
+      </section>
+
+      <section class="scope">
+        <div class="scope-head">
+          <p class="eyebrow">Scope</p>
+          <h2>What runs in Phase 1</h2>
+        </div>
+        <div class="scope-grid">
+          <article>
+            <span class="scope-index">A</span>
+            <h3>Auto tune</h3>
+            <p>Computes tonal range, color balance and sharpening from the image, then renders one deterministic script.</p>
+          </article>
+          <article>
+            <span class="scope-index">B</span>
+            <h3>Remove face shadows</h3>
+            <p>Detects a face, builds a feathered mask and lifts mid-shadow tones while preserving deep blacks and highlights.</p>
+          </article>
+          <article class="out">
+            <span class="scope-index">C</span>
+            <h3>Not yet</h3>
+            <p>Makeup, dress/body fitting, background replacement and generative edits are intentionally declined.</p>
+          </article>
+        </div>
+      </section>
+
+      <footer>
+        <p>
+          Every request stores the original, analysis, generated EditScript and rendered PNG as a new job.
+          The AI planner receives a downscaled preview; full-resolution pixels are processed on this server.
+        </p>
+      </footer>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "id": "photo-editor",
+  "version": "0.1.0",
+  "name": "Photo Editor Phase 1",
+  "category": "Photos",
+  "description": "AI-planned, deterministic photo retouching on a web canvas. Phase 1 supports auto tune and face-shadow lifting; an OpenAI-compatible planner generates a typed EditScript and the server renders it with OpenCV and Pillow. The service is protected by HTTP basic auth.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 2,
+    "memory": 4,
+    "disk": 40
+  },
+  "website": "https://github.com/codx-junior/codx-cloud-engine-apps",
+  "documentation": "https://github.com/codx-junior/codx-cloud-engine-apps",
+  "tags": [
+    "photos",
+    "image-editor",
+    "ai",
+    "retouching"
+  ],
+  "env": {
+    "AI_BASE_URL": {
+      "description": "OpenAI-compatible chat-completions base URL (for DeepSeek: https://api.deepseek.com/v1).",
+      "default": "https://api.deepseek.com/v1",
+      "required": false,
+      "secret": false
+    },
+    "AI_API_KEY": {
+      "description": "API key used by the server-side EditScript planner. Stored as a secret and never printed.",
+      "required": true,
+      "secret": true
+    },
+    "AI_MODEL": {
+      "description": "OpenAI-compatible model id used by the planner. It must accept image content.",
+      "default": "deepseek-flash",
+      "required": false,
+      "secret": false
+    },
+    "AI_VISION": {
+      "description": "Send a downscaled preview to the planner (1) or plan from analysis text only (0).",
+      "default": "1",
+      "required": false,
+      "secret": false
+    },
+    "AI_TIMEOUT": {
+      "description": "Planner HTTP timeout in seconds.",
+      "default": "60",
+      "required": false,
+      "secret": false
+    }
+  },
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/var/lib/cj-photo-editor",
+      "description": "Original uploads, generated EditScripts, analysis and rendered PNG versions."
+    }
+  ]
+}
