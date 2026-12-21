@@ -216,7 +216,8 @@ Planner: $AI_MODEL at $AI_BASE_URL (OpenAI-compatible, vision setting: $AI_VISIO
 Planner API key: stored as an engine secret in $CONF_DIR/ai.env; this value is not printed
 Face detection: $( [ -f "$MODEL_FILE" ] && echo "YuNet" || echo "Haar fallback" )
 Face makeup: $( [ -f "$FACE_LANDMARKER_FILE" ] && echo "MediaPipe Face Landmarker" || echo "unavailable" )
-Operations: auto_tune, face_shadow_lift, makeup.skin_smooth, makeup.lip_tint, makeup.blush, export.instagram_feed
+Jawline refinement: $( [ -f "$FACE_LANDMARKER_FILE" ] && echo "MediaPipe Face Landmarker" || echo "unavailable" )
+Operations: auto_tune, face_shadow_lift, face.jawline_refine, makeup.skin_smooth, makeup.lip_tint, makeup.blush, export.instagram_feed
 Data: $DATA_DIR/jobs
 Service: $SERVICE_NAME
 EOF
