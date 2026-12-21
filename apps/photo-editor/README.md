@@ -62,7 +62,7 @@ shown in the engine's usage output.
 ### `GET /healthz`
 
 ```json
-{"ok": true, "service": "cj-photo-editor", "version": "0.1.0"}
+{"ok": true, "service": "cj-photo-editor", "version": "0.1.1"}
 ```
 
 ### `GET /api/v1/info`

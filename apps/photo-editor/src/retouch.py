@@ -635,7 +635,10 @@ def face_shadow_lift(
         if not bool(region.any()):
             continue
         values = lightness[region]
-        median = float(np.percentile(values, 55))
+        # Use the brighter quartile as the target. A large cast shadow can drag
+        # the whole face median down, which would otherwise make the correction
+        # under-estimate the person's normally lit skin.
+        median = float(np.percentile(values, 75))
         if median <= 1.0:
             continue
         a_median = float(np.median(a_channel[region]))
@@ -650,7 +653,7 @@ def face_shadow_lift(
                     cv2.ellipse(
                         protection,
                         (int(eye[0]), int(eye[1])),
-                        (max(2, int(w * 0.13)), max(2, int(h * 0.09))),
+                        (max(2, int(w * 0.08)), max(2, int(h * 0.05))),
                         0,
                         0,
                         360,
@@ -667,7 +670,7 @@ def face_shadow_lift(
                 cv2.ellipse(
                     protection,
                     mouth_center,
-                    (max(2, int(w * 0.26)), max(2, int(h * 0.11))),
+                    (max(2, int(w * 0.20)), max(2, int(h * 0.08))),
                     0,
                     0,
                     360,
@@ -676,21 +679,21 @@ def face_shadow_lift(
                     cv2.LINE_AA,
                 )
                 protection = cv2.GaussianBlur(
-                    protection, (0, 0), max(1.0, min(w, h) * 0.025)
+                    protection, (0, 0), max(1.0, min(w, h) * 0.02)
                 )
             except (TypeError, ValueError, IndexError):
                 protection = np.zeros((height, width), dtype=np.float32)
-        # Prefer mid-shadows; fade deep blacks (eyes, lashes) and highlights.
-        band = _smoothstep(lightness, 0.18 * median, 0.40 * median) * (
-            1.0 - _smoothstep(lightness, 0.80 * median, 1.05 * median)
+        # Prefer shadows; fade deep blacks (eyes, lashes) and highlights.
+        band = _smoothstep(lightness, 0.08 * median, 0.30 * median) * (
+            1.0 - _smoothstep(lightness, 0.85 * median, 1.10 * median)
         )
         weight = band * feathered * strength
         if bool(protection.any()):
             weight = weight * (1.0 - 0.85 * np.clip(protection, 0.0, 1.0))
-        lightness = lightness + 0.70 * weight * (median - lightness)
+        lightness = lightness + 0.85 * weight * (median - lightness)
         # Match shadow chroma to the surrounding face tone, reducing cast.
-        a_channel = a_channel + 0.20 * weight * (a_median - a_channel)
-        b_channel = b_channel + 0.20 * weight * (b_median - b_channel)
+        a_channel = a_channel + 0.15 * weight * (a_median - a_channel)
+        b_channel = b_channel + 0.15 * weight * (b_median - b_channel)
 
     lab = np.dstack(
         [np.clip(lightness, 0.0, 100.0), a_channel, b_channel]

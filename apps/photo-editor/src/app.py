@@ -19,7 +19,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 import planner
 import retouch
 
-APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.1.0")
+APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.1.1")
 DATA_DIR = Path(os.environ.get("PHOTO_EDITOR_DATA_DIR", "/var/lib/cj-photo-editor"))
 JOBS_DIR = DATA_DIR / "jobs"
 STATIC_DIR = Path(__file__).resolve().parent / "static"

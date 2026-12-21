@@ -166,7 +166,7 @@ Username: $EDITOR_USER
 Password: $EDITOR_PASSWORD
 API: POST https://$CJ_HOSTNAME/api/v1/edit
 Multipart fields: photo=<image file>, request=<text>
-Planner: $AI_MODEL at $AI_BASE_URL (OpenAI-compatible, vision enabled)
+Planner: $AI_MODEL at $AI_BASE_URL (OpenAI-compatible, vision setting: $AI_VISION)
 Planner API key: stored as an engine secret in $CONF_DIR/ai.env; this value is not printed
 Face detection: $( [ -f "$MODEL_FILE" ] && echo "YuNet" || echo "Haar fallback" )
 Data: $DATA_DIR/jobs

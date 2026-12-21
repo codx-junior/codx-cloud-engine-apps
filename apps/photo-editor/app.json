@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "photo-editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "Photo Editor Phase 1",
   "category": "Photos",
   "description": "AI-planned, deterministic photo retouching on a web canvas. Phase 1 supports auto tune and face-shadow lifting; an OpenAI-compatible planner generates a typed EditScript and the server renders it with OpenCV and Pillow. The service is protected by HTTP basic auth.",
