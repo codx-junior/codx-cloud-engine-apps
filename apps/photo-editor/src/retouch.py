@@ -1,4 +1,4 @@
-"""Deterministic analysis and rendering primitives for Phase 1.
+"""Deterministic analysis and rendering primitives.
 
 The AI planner only chooses a small set of semantic operations. This module is
 the trusted renderer: every operation is a deterministic transform of the
@@ -700,34 +700,3 @@ def face_shadow_lift(
     ).astype(np.float32)
     result = np.clip(_lab_to_rgb(lab), 0.0, 1.0)
     return (result * 255.0 + 0.5).astype(np.uint8)
-
-
-def render_plan(
-    rgb: np.ndarray,
-    plan: dict[str, Any],
-    faces: list[dict[str, Any]],
-) -> np.ndarray:
-    """Execute a validated EditScript plan in order."""
-    output = rgb.copy()
-    face_boxes = [_face_box(face) for face in faces]
-    boxes = [box for box in face_boxes if box]
-    for operation in plan.get("ops", []):
-        name = operation.get("op")
-        params = operation.get("params", {}) or {}
-        if name == "auto_tune":
-            output = auto_tune(
-                output,
-                style=str(params.get("style", "natural")),
-                strength=float(params.get("strength", 0.75)),
-                faces=boxes,
-            )
-        elif name == "face_shadow_lift":
-            output = face_shadow_lift(
-                output,
-                faces,
-                strength=float(params.get("strength", 0.45)),
-                feather=float(params.get("feather", 0.45)),
-            )
-        else:
-            raise RetouchError(f"Unsupported EditScript operation: {name}")
-    return output

@@ -1,10 +1,10 @@
 {
   "format": 1,
   "id": "photo-editor",
-  "version": "0.1.1",
-  "name": "Photo Editor Phase 1",
+  "version": "0.2.0",
+  "name": "Photo Editor Phase 2",
   "category": "Photos",
-  "description": "AI-planned, deterministic photo retouching on a web canvas. Phase 1 supports auto tune and face-shadow lifting; an OpenAI-compatible planner generates a typed EditScript and the server renders it with OpenCV and Pillow. The service is protected by HTTP basic auth.",
+  "description": "AI-planned, deterministic photo retouching on a web canvas. Phase 2 adds landmark-based skin smoothing, lip tint, blush and a face-aware 4:5 Instagram export alongside auto tune and face-shadow lifting. An OpenAI-compatible planner generates a typed EditScript and the server renders it with OpenCV, MediaPipe and Pillow. The service is protected by HTTP basic auth.",
   "image": "ubuntu-24.04",
   "port": 80,
   "defaults": {
@@ -18,7 +18,8 @@
     "photos",
     "image-editor",
     "ai",
-    "retouching"
+    "retouching",
+    "makeup"
   ],
   "env": {
     "AI_BASE_URL": {

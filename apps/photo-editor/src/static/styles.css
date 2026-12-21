@@ -523,7 +523,7 @@ pre {
 
 .scope-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: 0.75rem;
 }
 
@@ -599,7 +599,7 @@ footer p {
   }
 
   .scope-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .topbar-note {
@@ -628,5 +628,9 @@ footer p {
 
   h1 {
     font-size: clamp(2.4rem, 15vw, 3.6rem);
+  }
+
+  .scope-grid {
+    grid-template-columns: 1fr;
   }
 }

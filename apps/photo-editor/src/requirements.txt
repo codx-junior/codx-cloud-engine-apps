@@ -3,3 +3,7 @@ gunicorn==27.0.1
 numpy==2.5.5
 opencv-python-headless==4.14.0.94
 Pillow==13.0.0
+absl-py==2.5.1
+certifi==2026.11.20
+flatbuffers==25.12.19
+matplotlib==3.11.2

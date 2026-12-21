@@ -91,7 +91,7 @@ function renderResult(payload) {
     warningBox.hidden = false;
   }
   if (!payload.supported) {
-    unsupportedBox.textContent = payload.message || "This request is outside Phase 1 scope.";
+    unsupportedBox.textContent = payload.message || "This request is outside the supported edit set.";
     unsupportedBox.hidden = false;
     compare.hidden = true;
     downloadLink.hidden = true;
@@ -108,10 +108,13 @@ function renderResult(payload) {
     appendMeta(`${payload.analysis.faces.length} face${payload.analysis.faces.length === 1 ? "" : "s"}`);
   }
   if (payload.analysis && payload.analysis.image) {
-    appendMeta(`${payload.analysis.image.width}×${payload.analysis.image.height}`);
+    appendMeta(`source ${payload.analysis.image.width}×${payload.analysis.image.height}`);
     if (payload.analysis.image.face_detector) {
       appendMeta(payload.analysis.image.face_detector);
     }
+  }
+  if (payload.output) {
+    appendMeta(`output ${payload.output.width}×${payload.output.height}`);
   }
   if (payload.planner) {
     appendMeta(payload.planner.provider || "planner");
@@ -198,7 +201,7 @@ form.addEventListener("submit", async (event) => {
     setStatus(
       payload.supported
         ? "Rendered. Review the result, then download the PNG."
-        : "The planner declined this request as outside Phase 1 scope."
+        : "The planner declined this request as outside the supported edit set."
     );
   } catch (error) {
     setStatus(error instanceof Error ? error.message : "The request failed.", true);

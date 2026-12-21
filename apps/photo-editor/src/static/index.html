@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#151515">
-    <title>Codx Photo Editor · Phase 1</title>
+    <title>Codx Photo Editor · Phase 2</title>
     <link rel="stylesheet" href="/static/styles.css">
   </head>
   <body>
@@ -12,7 +12,7 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">cx</span>
         <span>Codx Photo Editor</span>
-        <span class="phase-badge">Phase 1</span>
+        <span class="phase-badge">Phase 2</span>
       </div>
       <span class="topbar-note">Deterministic retouching · no generative pixels</span>
     </header>
@@ -26,8 +26,10 @@
         <p class="lede">
           Upload a base photo. The AI planner writes a versioned
           <code>EditScript</code>, then a deterministic renderer applies it.
-          Phase 1 supports <strong>auto tune</strong> and
-          <strong>face-shadow lifting</strong>.
+          Phase 2 supports <strong>auto tune</strong>,
+          <strong>face-shadow lifting</strong>, controlled
+          <strong>face makeup</strong>, and a 4:5
+          <strong>Instagram export</strong>.
         </p>
       </section>
 
@@ -62,6 +64,8 @@
               <button type="button" class="chip" data-prompt="Auto tune this photo to find the best brightness, contrast and color settings.">Auto tune</button>
               <button type="button" class="chip" data-prompt="Remove the shadows around the face.">Remove face shadows</button>
               <button type="button" class="chip" data-prompt="Auto tune this photo and remove the shadows around the face.">Both</button>
+              <button type="button" class="chip" data-prompt="Apply face makeup with skin smoothing, a subtle rose lip tint and a soft peach blush.">Face makeup</button>
+              <button type="button" class="chip" data-prompt="Auto tune this photo, remove the shadows around the face, and export it as a 4:5 Instagram post.">IG-ready</button>
             </div>
 
             <label class="sr-only" for="request">Edit request</label>
@@ -119,7 +123,7 @@
       <section class="scope">
         <div class="scope-head">
           <p class="eyebrow">Scope</p>
-          <h2>What runs in Phase 1</h2>
+          <h2>What runs in Phase 2</h2>
         </div>
         <div class="scope-grid">
           <article>
@@ -132,10 +136,20 @@
             <h3>Remove face shadows</h3>
             <p>Detects a face, builds a feathered mask and lifts mid-shadow tones while preserving deep blacks and highlights.</p>
           </article>
-          <article class="out">
+          <article>
             <span class="scope-index">C</span>
+            <h3>Face makeup</h3>
+            <p>Skin smoothing, lip tint and blush using face landmarks. It changes color and texture only; face geometry and identity are locked.</p>
+          </article>
+          <article>
+            <span class="scope-index">D</span>
+            <h3>For Instagram</h3>
+            <p>When requested, a face-aware 4:5 crop is exported at 1080×1350 pixels. No pixels are invented.</p>
+          </article>
+          <article class="out">
+            <span class="scope-index">E</span>
             <h3>Not yet</h3>
-            <p>Makeup, dress/body fitting, background replacement and generative edits are intentionally declined.</p>
+            <p>Dress/body fitting, face reshaping, eye/brow makeup, background replacement and generative edits are intentionally declined.</p>
           </article>
         </div>
       </section>

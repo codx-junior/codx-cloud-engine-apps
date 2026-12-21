@@ -28,8 +28,12 @@ os.environ["AI_BASE_URL"] = "https://example.invalid/v1"
 os.environ["AI_MODEL"] = "test-model"
 os.environ["AI_VISION"] = "0"
 os.environ["PHOTO_EDITOR_YUNET_MODEL"] = "/nonexistent/yunet.onnx"
+os.environ["PHOTO_EDITOR_FACE_LANDMARKER_MODEL"] = "/nonexistent/face_landmarker.task"
 
 import app as service  # noqa: E402
+import delivery  # noqa: E402
+import makeup  # noqa: E402
+import pipeline  # noqa: E402
 import planner  # noqa: E402
 import retouch  # noqa: E402
 
@@ -80,19 +84,37 @@ class RetouchTests(unittest.TestCase):
         with self.assertRaises(retouch.RetouchError):
             retouch.face_shadow_lift(gradient_image(), [], 0.4, 0.4)
 
-    def test_render_plan_rejects_unknown_operation(self):
-        with self.assertRaises(retouch.RetouchError):
-            retouch.render_plan(
+    def test_pipeline_rejects_unknown_operation(self):
+        with self.assertRaises(pipeline.PipelineError):
+            pipeline.render_plan(
                 gradient_image(),
-                {"ops": [{"op": "makeup", "params": {}}]},
+                None,
+                {"ops": [{"op": "unknown.operation", "params": {}}]},
                 [],
             )
 
+    def test_pipeline_export_preserves_alpha_and_resizes(self):
+        rgb = gradient_image(800, 1000)
+        alpha = np.full((1000, 800), 255, dtype=np.uint8)
+        output, output_alpha = pipeline.render_plan(
+            rgb,
+            alpha,
+            {"ops": [{"op": "export.instagram_feed", "params": {}}]},
+            [],
+        )
+        self.assertEqual(output.shape, (1350, 1080, 3))
+        self.assertEqual(output_alpha.shape, (1350, 1080))
+
+    def test_instagram_crop_centers_largest_face(self):
+        box = delivery._crop_for_instagram(1774, 2361, (569, 1127, 477, 665))
+        self.assertEqual(box, (188, 731, 1428, 2281))
+
 
 class PlannerTests(unittest.TestCase):
-    def analysis(self, faces: int = 0) -> dict:
+    def analysis(self, faces: int = 0, makeup_available: bool = True) -> dict:
         return {
             "faces": [{"index": i} for i in range(faces)],
+            "capabilities": {"makeup": makeup_available},
             "suggestions": {
                 "auto_tune": {"style": "natural", "strength": 0.7},
                 "face_shadow_lift": {"applicable": bool(faces), "strength": 0.45, "feather": 0.45},
@@ -100,13 +122,38 @@ class PlannerTests(unittest.TestCase):
         }
 
     def test_out_of_scope_examples(self):
-        self.assertIsNotNone(planner.out_of_scope_reason("Face makeup, small changes"))
+        self.assertIsNone(planner.out_of_scope_reason("Face makeup, small changes"))
+        self.assertIsNone(planner.out_of_scope_reason("Apply natural makeup"))
+        self.assertIsNone(planner.out_of_scope_reason("Give me red lips and blush"))
+        self.assertIsNone(planner.out_of_scope_reason("Smooth my skin"))
+        self.assertIsNone(planner.out_of_scope_reason("Crop this photo to 4:5 for Instagram"))
+        self.assertIsNotNone(planner.out_of_scope_reason("Eyeshadow and blush"))
         self.assertIsNotNone(planner.out_of_scope_reason("Fit dress to my body"))
         self.assertIsNotNone(planner.out_of_scope_reason("Small changes in the face"))
         self.assertIsNotNone(planner.out_of_scope_reason("Retouch my face"))
+        self.assertIsNotNone(planner.out_of_scope_reason("Remove makeup"))
         self.assertIsNone(planner.out_of_scope_reason("Remove the shadows around the face"))
         self.assertIsNone(planner.out_of_scope_reason("Auto tune this photo"))
         self.assertIsNone(planner.out_of_scope_reason("Auto tune this photo and remove face shadows"))
+
+    def test_request_scope_for_makeup(self):
+        scope = planner.request_scope("Face makeup")
+        self.assertEqual(scope.allowed, planner.MAKEUP_OPS)
+        self.assertEqual(scope.required, frozenset())
+        self.assertEqual(scope.any_of, (planner.MAKEUP_OPS,))
+        specific = planner.request_scope("Give me red lips and blush")
+        self.assertEqual(
+            specific.allowed, frozenset({"makeup.lip_tint", "makeup.blush"})
+        )
+
+    def test_request_scope_for_instagram(self):
+        scope = planner.request_scope(
+            "Auto tune this photo and remove face shadows for Instagram"
+        )
+        self.assertEqual(
+            scope.required,
+            frozenset({"auto_tune", "face_shadow_lift", "export.instagram_feed"}),
+        )
 
     def test_normalize_clamps_and_deduplicates(self):
         plan = planner.normalize_plan(
@@ -125,6 +172,34 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(plan["ops"][0]["params"]["style"], "natural")
         self.assertEqual(plan["ops"][0]["params"]["strength"], 1.0)
 
+    def test_normalize_makeup_and_export_sorted(self):
+        plan = planner.normalize_plan(
+            {
+                "summary": "makeup test",
+                "ops": [
+                    {"op": "makeup.lip_tint", "params": {"shade": "unknown", "intensity": 5}},
+                    {"op": "auto_tune", "params": {"style": "natural", "strength": 0.7}},
+                    {"op": "export.instagram_feed", "params": {}},
+                    {"op": "makeup.blush", "params": {"shade": "peach", "intensity": 0.3}},
+                    {"op": "makeup.skin_smooth", "params": {"strength": 0.3}},
+                ],
+            },
+            self.analysis(1),
+        )
+        self.assertFalse(plan["unsupported"])
+        self.assertEqual(
+            [op["op"] for op in plan["ops"]],
+            [
+                "auto_tune",
+                "makeup.skin_smooth",
+                "makeup.lip_tint",
+                "makeup.blush",
+                "export.instagram_feed",
+            ],
+        )
+        self.assertEqual(plan["ops"][2]["params"]["shade"], "rose")
+        self.assertEqual(plan["ops"][2]["params"]["intensity"], 1.0)
+
     def test_normalize_rejects_unknown_operation(self):
         with self.assertRaises(planner.PlannerError):
             planner.normalize_plan(
@@ -134,6 +209,13 @@ class PlannerTests(unittest.TestCase):
     def test_face_shadow_without_face_is_unsupported(self):
         plan = planner.normalize_plan(
             {"ops": [{"op": "face_shadow_lift", "params": {}}]}, self.analysis(0)
+        )
+        self.assertTrue(plan["unsupported"])
+        self.assertEqual(plan["ops"], [])
+
+    def test_makeup_without_face_is_unsupported(self):
+        plan = planner.normalize_plan(
+            {"ops": [{"op": "makeup.lip_tint", "params": {}}]}, self.analysis(0)
         )
         self.assertTrue(plan["unsupported"])
         self.assertEqual(plan["ops"], [])
@@ -151,6 +233,23 @@ class PlannerTests(unittest.TestCase):
             "Remove the shadows around the face", self.analysis(0)
         )
         self.assertTrue(no_face["unsupported"])
+        makeup_plan = planner.heuristic_plan("Face makeup", self.analysis(1))
+        self.assertEqual(
+            [op["op"] for op in makeup_plan["ops"]],
+            ["makeup.skin_smooth", "makeup.lip_tint", "makeup.blush"],
+        )
+        ig_plan = planner.heuristic_plan(
+            "Crop to 4:5 for Instagram", self.analysis(0)
+        )
+        self.assertEqual([op["op"] for op in ig_plan["ops"]], ["export.instagram_feed"])
+
+    def test_face_makeup_requires_landmark_runtime(self):
+        config = planner.AIConfig(api_key="test", vision=False)
+        plan, info = planner.plan_edit(
+            "Face makeup", self.analysis(1, makeup_available=False), None, config
+        )
+        self.assertTrue(plan["unsupported"])
+        self.assertEqual(info["provider"], "capability-check")
 
     def test_unrequested_ai_operation_triggers_fallback(self):
         config = planner.AIConfig(api_key="test", vision=False)
@@ -170,6 +269,36 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(info["fallback"])
         self.assertEqual(info["provider"], "heuristic-fallback")
 
+    def test_generic_makeup_ai_can_choose_one_operation(self):
+        config = planner.AIConfig(api_key="test", vision=False)
+        raw = {
+            "summary": "subtle lip tint",
+            "ops": [{"op": "makeup.lip_tint", "params": {"shade": "rose", "intensity": 0.3}}],
+        }
+        with patch.object(planner, "_chat", return_value=(raw, {})):
+            plan, info = planner.plan_edit(
+                "Face makeup", self.analysis(1), None, config
+            )
+        self.assertFalse(plan["unsupported"])
+        self.assertEqual([op["op"] for op in plan["ops"]], ["makeup.lip_tint"])
+        self.assertFalse(info["fallback"])
+
+    def test_missing_requested_makeup_operation_triggers_fallback(self):
+        config = planner.AIConfig(api_key="test", vision=False)
+        raw = {
+            "summary": "only a lip tint",
+            "ops": [{"op": "makeup.lip_tint", "params": {"shade": "red", "intensity": 0.4}}],
+        }
+        with patch.object(planner, "_chat", return_value=(raw, {})):
+            plan, info = planner.plan_edit(
+                "Give me red lips and blush", self.analysis(1), None, config
+            )
+        self.assertEqual(
+            [op["op"] for op in plan["ops"]],
+            ["makeup.lip_tint", "makeup.blush"],
+        )
+        self.assertTrue(info["fallback"])
+
     def test_ai_unsupported_decision_is_respected(self):
         config = planner.AIConfig(api_key="test", vision=False)
         raw = {
@@ -181,7 +310,7 @@ class PlannerTests(unittest.TestCase):
         }
         with patch.object(planner, "_chat", return_value=(raw, {})):
             plan, info = planner.plan_edit(
-                "Remove the shadows around the face.", self.analysis(0), None, config
+                "Remove the shadows around the face.", self.analysis(1), None, config
             )
         self.assertTrue(plan["unsupported"])
         self.assertFalse(info["fallback"])
@@ -199,8 +328,17 @@ class ApiTests(unittest.TestCase):
         info = self.client.get("/api/v1/info")
         self.assertEqual(info.status_code, 200)
         self.assertEqual(
-            info.get_json()["operations"], ["auto_tune", "face_shadow_lift"]
+            info.get_json()["operations"],
+            [
+                "auto_tune",
+                "face_shadow_lift",
+                "makeup.skin_smooth",
+                "makeup.lip_tint",
+                "makeup.blush",
+                "export.instagram_feed",
+            ],
         )
+        self.assertEqual(info.get_json()["phase"], 2)
 
     def test_fallback_edit_returns_script_and_preview(self):
         rgb = gradient_image(320, 240)
@@ -264,6 +402,48 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(payload["supported"])
         self.assertEqual(payload["plan"]["ops"], [])
         self.assertIn("No face", payload["message"])
+
+    def test_makeup_request_without_face_is_declined(self):
+        rgb = gradient_image(320, 240)
+        buffer = io.BytesIO()
+        Image.fromarray(rgb, "RGB").save(buffer, format="JPEG", quality=90)
+        buffer.seek(0)
+        response = self.client.post(
+            "/api/v1/edit",
+            data={
+                "photo": (buffer, "gradient.jpg"),
+                "request": "Apply face makeup with lip tint and blush.",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertFalse(payload["supported"])
+        self.assertIn("No face", payload["message"])
+
+    def test_instagram_export_fallback(self):
+        rgb = gradient_image(800, 1000)
+        buffer = io.BytesIO()
+        Image.fromarray(rgb, "RGB").save(buffer, format="JPEG", quality=90)
+        buffer.seek(0)
+        response = self.client.post(
+            "/api/v1/edit",
+            data={
+                "photo": (buffer, "landscape.jpg"),
+                "request": "Crop this for Instagram.",
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        payload = response.get_json()
+        self.assertTrue(payload["supported"])
+        self.assertEqual(payload["plan"]["ops"][0]["op"], "export.instagram_feed")
+        self.assertEqual(payload["output"], {"width": 1080, "height": 1350})
+        result = self.client.get(payload["result_url"])
+        self.assertEqual(result.status_code, 200)
+        image = Image.open(io.BytesIO(result.data))
+        self.assertEqual(image.size, (1080, 1350))
+        result.close()
 
     def test_missing_photo_is_a_client_error(self):
         response = self.client.post(

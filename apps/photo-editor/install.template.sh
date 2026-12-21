@@ -8,6 +8,9 @@ MODEL_DIR="$APP_HOME/models"
 MODEL_FILE="$MODEL_DIR/face_detection_yunet_2023mar.onnx"
 YUNET_URL="https://media.githubusercontent.com/media/opencv/opencv_zoo/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
 YUNET_SHA256="8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+FACE_LANDMARKER_FILE="$MODEL_DIR/face_landmarker.task"
+FACE_LANDMARKER_URL="https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+FACE_LANDMARKER_SHA256="64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 DATA_DIR=/var/lib/cj-photo-editor
 CONF_DIR=/etc/cj-photo-editor
 SERVICE_USER=cj-photo-editor
@@ -21,7 +24,8 @@ if [ -z "${AI_API_KEY:-}" ]; then
 fi
 
 apt-get update
-apt-get install -y python3 python3-venv nginx apache2-utils curl ca-certificates openssl
+apt-get install -y python3 python3-venv nginx apache2-utils curl ca-certificates openssl \
+  libegl1 libgles2 libgl1 libglib2.0-0t64 libgomp1
 
 systemctl stop "$SERVICE_NAME" 2>/dev/null || true
 
@@ -56,15 +60,27 @@ else
   echo "WARNING: YuNet model download failed; face detection will use the Haar fallback." >&2
 fi
 
+MODEL_TMP="$FACE_LANDMARKER_FILE.tmp"
+if curl -fsSL --retry 4 --retry-delay 2 --max-time 180 -o "$MODEL_TMP" "$FACE_LANDMARKER_URL" \
+  && echo "$FACE_LANDMARKER_SHA256  $MODEL_TMP" | sha256sum -c - >/dev/null 2>&1; then
+  mv "$MODEL_TMP" "$FACE_LANDMARKER_FILE"
+  chmod 644 "$FACE_LANDMARKER_FILE"
+else
+  rm -f "$MODEL_TMP"
+  echo "WARNING: MediaPipe face-landmark model download failed; face makeup will be unavailable." >&2
+fi
+
 python3 -m venv "$VENV"
 "$VENV/bin/pip" install --no-cache-dir --quiet --upgrade pip
 "$VENV/bin/pip" install --no-cache-dir --quiet -r "$APP_CODE/requirements.txt"
+"$VENV/bin/pip" install --no-cache-dir --quiet --no-deps -r "$APP_CODE/requirements-mediapipe.txt"
 
 install -d -m 700 "$CONF_DIR"
 umask 077
 {
   printf 'PHOTO_EDITOR_DATA_DIR=%s\n' "$DATA_DIR"
   printf 'PHOTO_EDITOR_YUNET_MODEL=%s\n' "$MODEL_FILE"
+  printf 'PHOTO_EDITOR_FACE_LANDMARKER_MODEL=%s\n' "$FACE_LANDMARKER_FILE"
   printf 'AI_BASE_URL=%s\n' "${AI_BASE_URL:-https://api.deepseek.com/v1}"
   printf 'AI_API_KEY=%s\n' "$AI_API_KEY"
   printf 'AI_MODEL=%s\n' "${AI_MODEL:-deepseek-flash}"
@@ -76,7 +92,7 @@ umask 022
 
 cat > /etc/systemd/system/cj-photo-editor.service <<UNIT
 [Unit]
-Description=Codx Photo Editor (Phase 1)
+Description=Codx Photo Editor (Phase 2)
 After=network-online.target
 Wants=network-online.target
 
@@ -169,6 +185,8 @@ Multipart fields: photo=<image file>, request=<text>
 Planner: $AI_MODEL at $AI_BASE_URL (OpenAI-compatible, vision setting: $AI_VISION)
 Planner API key: stored as an engine secret in $CONF_DIR/ai.env; this value is not printed
 Face detection: $( [ -f "$MODEL_FILE" ] && echo "YuNet" || echo "Haar fallback" )
+Face makeup: $( [ -f "$FACE_LANDMARKER_FILE" ] && echo "MediaPipe Face Landmarker" || echo "unavailable" )
+Operations: auto_tune, face_shadow_lift, makeup.skin_smooth, makeup.lip_tint, makeup.blush, export.instagram_feed
 Data: $DATA_DIR/jobs
 Service: $SERVICE_NAME
 EOF

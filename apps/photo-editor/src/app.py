@@ -1,4 +1,4 @@
-"""HTTP service for the Phase 1 deterministic photo editor."""
+"""HTTP service for the Phase 2 deterministic photo editor."""
 
 from __future__ import annotations
 
@@ -18,8 +18,10 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 import planner
 import retouch
+import makeup
+import pipeline
 
-APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.1.1")
+APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.0")
 DATA_DIR = Path(os.environ.get("PHOTO_EDITOR_DATA_DIR", "/var/lib/cj-photo-editor"))
 JOBS_DIR = DATA_DIR / "jobs"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -223,9 +225,21 @@ def _info():
     return jsonify(
         {
             "name": "Codx Photo Editor",
-            "phase": 1,
+            "phase": 2,
             "version": APP_VERSION,
-            "operations": ["auto_tune", "face_shadow_lift"],
+            "operations": [
+                "auto_tune",
+                "face_shadow_lift",
+                "makeup.skin_smooth",
+                "makeup.lip_tint",
+                "makeup.blush",
+                "export.instagram_feed",
+            ],
+            "capabilities": {
+                "face_landmarks": makeup.is_available(),
+                "makeup": makeup.is_available(),
+                "instagram_export": True,
+            },
             "limits": {
                 "max_upload_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
                 "max_pixels": retouch.MAX_PIXELS,
@@ -267,6 +281,7 @@ def _edit():
         retouch.encode_png(decoded.rgb, decoded.alpha, decoded.icc_profile)
     )
     analysis = retouch.analyze_image(decoded.rgb, decoded)
+    analysis["capabilities"] = {"makeup": makeup.is_available()}
     ai_preview = retouch.encode_preview(
         decoded.rgb, decoded.alpha, max_size=768, quality=82
     )
@@ -301,8 +316,10 @@ def _edit():
 
     if response["supported"]:
         try:
-            rendered = retouch.render_plan(decoded.rgb, plan, analysis["faces"])
-        except retouch.RetouchError as exc:
+            rendered, rendered_alpha = pipeline.render_plan(
+                decoded.rgb, decoded.alpha, plan, analysis["faces"]
+            )
+        except (retouch.RetouchError, makeup.MakeupError, pipeline.PipelineError) as exc:
             response["supported"] = False
             response["summary"] = str(exc)
             response["message"] = str(exc)
@@ -314,15 +331,20 @@ def _edit():
             stored["plan"] = plan
         else:
             result_path.write_bytes(
-                retouch.encode_png(rendered, decoded.alpha, decoded.icc_profile)
+                retouch.encode_png(rendered, rendered_alpha, decoded.icc_profile)
             )
             stored["files"]["result"] = "result.png"
             before_preview = retouch.encode_preview(decoded.rgb, decoded.alpha)
-            after_preview = retouch.encode_preview(rendered, decoded.alpha)
+            after_preview = retouch.encode_preview(rendered, rendered_alpha)
             response["preview"] = {
                 "before": _preview_data_uri(before_preview),
                 "after": _preview_data_uri(after_preview),
             }
+            response["output"] = {
+                "width": int(rendered.shape[1]),
+                "height": int(rendered.shape[0]),
+            }
+            stored["output"] = dict(response["output"])
             response["result_url"] = f"/api/v1/jobs/{job_id}/result"
             response["original_url"] = f"/api/v1/jobs/{job_id}/original"
 
