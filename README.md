@@ -71,6 +71,7 @@ the built-in apps already use these folders as their persistent locations. See
 | `redis` | Database | Redis with generated `requirepass` on loopback |
 | `online-store` | E-commerce | WooCommerce store on WordPress, nginx, PHP-FPM and MariaDB |
 | `photo-gallery` | Photos | Lychee photo gallery with albums, sharing and a generated admin account |
+| `photo-editor` | Photos | AI-planned deterministic photo editor with face-shadow lift, makeup and 4:5 Instagram export |
 | `appointments` | Scheduling | Easy!Appointments booking site with MySQL |
 | `crm` | CRM | EspoCRM for leads, contacts, companies and pipeline |
 | `invoicing` | Finance | Invoice Ninja for invoices, quotes and client payments |
