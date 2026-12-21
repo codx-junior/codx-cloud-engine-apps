@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Codx Photo Editor API",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "summary": "Deterministic, AI-planned photo retouching with makeup and Instagram export.",
     "description": "Upload one base photo and a natural-language request. An OpenAI-compatible planner proposes a typed EditScript; the service validates it and renders only allowlisted deterministic operations."
   },

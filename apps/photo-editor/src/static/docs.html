@@ -141,7 +141,7 @@
               <tr>
                 <td><code>export.instagram_feed</code></td>
                 <td>none</td>
-                <td>Face-aware 4:5 crop and 1080×1350 resize. Always runs last.</td>
+                <td>Group-aware 4:5 crop and 1080×1350 resize; frames all detected faces. Always runs last.</td>
               </tr>
             </tbody>
           </table>
@@ -176,6 +176,11 @@
             <h3>Instagram post</h3>
             <pre><code>Auto tune this photo, remove the shadows around the face, and export it as a 4:5 Instagram post.</code></pre>
             <p>Returns a 1080×1350 PNG with the Instagram export applied last.</p>
+          </article>
+          <article>
+            <h3>Improve for Instagram</h3>
+            <pre><code>Improve photo for IG</code></pre>
+            <p>Auto-tunes and exports a 4:5 crop that frames every detected face in a group photo.</p>
           </article>
           <article>
             <h3>Out of scope</h3>
@@ -215,7 +220,7 @@
         <p>
           Source and operator notes: <a href="https://github.com/codx-junior/codx-cloud-engine-apps/tree/main/apps/photo-editor" target="_blank" rel="noreferrer">codx-cloud-engine-apps / apps / photo-editor</a>.
         </p>
-        <p>Documented API version: 0.2.1.</p>
+        <p>Documented API version: 0.2.2.</p>
       </footer>
     </main>
   </body>

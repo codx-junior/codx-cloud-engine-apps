@@ -16,7 +16,7 @@ Phase 2 supports exactly these operations:
 | `makeup.skin_smooth` | Edge-preserving smoothing on facial skin. Eyes, brows and lips are masked out. It does not change facial geometry. |
 | `makeup.lip_tint` | Tints the existing lips while preserving lip luminance and texture. Shades: `nude`, `rose`, `coral`, `berry`, `red`. |
 | `makeup.blush` | Adds a soft tint to the cheeks. Shades: `peach`, `rose`, `terracotta`. |
-| `export.instagram_feed` | Face-aware 4:5 crop followed by resizing to 1080×1350. This operation is always last. |
+| `export.instagram_feed` | Group-aware 4:5 crop followed by resizing to 1080×1350. Frames all detected faces. This operation is always last. |
 
 The endpoint deliberately declines requests it cannot render within this
 allowlist: face reshaping, eye makeup, eyeliner, lashes, eyebrows/brow makeup,
@@ -90,7 +90,7 @@ shown in the engine's usage output.
 ### `GET /healthz`
 
 ```json
-{"ok": true, "service": "cj-photo-editor", "version": "0.2.1"}
+{"ok": true, "service": "cj-photo-editor", "version": "0.2.2"}
 ```
 
 ### `GET /api/v1/info`
@@ -153,6 +153,7 @@ Remove the shadows around the face.
 Apply face makeup with skin smoothing, a subtle rose lip tint and a soft peach blush.
 Give me red lips and blush.
 Smooth my skin.
+Improve photo for IG
 Auto tune this photo, remove the shadows around the face, and export it as a 4:5 Instagram post.
 ```
 
@@ -240,9 +241,11 @@ secret and is never written to `install.sh`, Git, logs or the usage file.
   Faces in profile, extreme poses, heavy occlusions and very small faces may
   be refused or may produce weak masks. With multiple faces, request-wide
   makeup applies to the detected faces; there is no person selector yet.
-- Instagram export always outputs a 1080×1350 PNG cropped to 4:5. The crop is
-  centered on the largest detected face, or centered on the image when no face
-  exists. The source dimensions and output dimensions are both reported.
+- Instagram export always outputs a 1080×1350 PNG cropped to 4:5. A single
+  face keeps the tighter portrait framing. In a group photo the crop frames all
+  detected faces together with surrounding body context, centered on the group;
+  with no detected face it centers on the image. The source dimensions and
+  output dimensions are both reported.
 - The operation allowlist is the security boundary. Never add arbitrary code
   execution (`call_api`-style tools) to this service.
 - Basic-auth credentials are generated per installation. The service is meant

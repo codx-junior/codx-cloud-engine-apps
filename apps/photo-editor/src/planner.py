@@ -245,8 +245,9 @@ SUPPORTED_OPERATIONS_TEXT = """1. auto_tune
    Requires a face.
 
 6. export.instagram_feed
-   Face-aware 4:5 crop followed by resizing to 1080x1350. No pixels are
-   invented. params: none. This operation must be last.
+   Group-aware 4:5 crop followed by resizing to 1080x1350. Frame every detected
+   face in a group photo; do not zoom into one person. No pixels are invented.
+   params: none. This operation must be last.
 """
 
 

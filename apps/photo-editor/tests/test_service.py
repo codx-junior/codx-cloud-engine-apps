@@ -105,9 +105,29 @@ class RetouchTests(unittest.TestCase):
         self.assertEqual(output.shape, (1350, 1080, 3))
         self.assertEqual(output_alpha.shape, (1350, 1080))
 
-    def test_instagram_crop_centers_largest_face(self):
-        box = delivery._crop_for_instagram(1774, 2361, (569, 1127, 477, 665))
+    def test_instagram_crop_centers_single_face(self):
+        box = delivery._crop_for_instagram(
+            1774, 2361, [{"box": {"x": 569, "y": 1127, "w": 477, "h": 665}}]
+        )
         self.assertEqual(box, (188, 731, 1428, 2281))
+
+    def test_instagram_crop_frames_entire_face_group(self):
+        faces = [
+            {"box": {"x": 400, "y": 500, "w": 80, "h": 100}},
+            {"box": {"x": 600, "y": 480, "w": 80, "h": 100}},
+            {"box": {"x": 330, "y": 560, "w": 60, "h": 80}},
+        ]
+        box = delivery._crop_for_instagram(1200, 1500, faces)
+        self.assertEqual(box, (68, 166, 943, 1260))
+        left, top, right, bottom = box
+        for face in faces:
+            face_box = face["box"]
+            self.assertGreaterEqual(face_box["x"], left)
+            self.assertGreaterEqual(face_box["y"], top)
+            self.assertLessEqual(face_box["x"] + face_box["w"], right)
+            self.assertLessEqual(face_box["y"] + face_box["h"], bottom)
+        self.assertGreater(right - left, 2.6 * 80)
+        self.assertAlmostEqual((left + right) / 2.0, 505, delta=1)
 
 
 class PlannerTests(unittest.TestCase):
@@ -153,6 +173,10 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(
             scope.required,
             frozenset({"auto_tune", "face_shadow_lift", "export.instagram_feed"}),
+        )
+        broad = planner.request_scope("Improve photo for IG")
+        self.assertEqual(
+            broad.required, frozenset({"auto_tune", "export.instagram_feed"})
         )
 
     def test_normalize_clamps_and_deduplicates(self):

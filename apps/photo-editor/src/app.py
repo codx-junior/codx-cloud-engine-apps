@@ -21,7 +21,7 @@ import retouch
 import makeup
 import pipeline
 
-APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.1")
+APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.2")
 DATA_DIR = Path(os.environ.get("PHOTO_EDITOR_DATA_DIR", "/var/lib/cj-photo-editor"))
 JOBS_DIR = DATA_DIR / "jobs"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
