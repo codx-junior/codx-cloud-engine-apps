@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 import delivery
+import face_shape
 import makeup
 import retouch
 
@@ -44,6 +45,17 @@ def render_plan(
                 strength=float(params.get("strength", 0.45)),
                 feather=float(params.get("feather", 0.45)),
             )
+        elif name == "face.jawline_refine":
+            output, output_alpha = face_shape.refine_jawline(
+                output,
+                output_alpha,
+                faces,
+                target=int(params.get("target", -1)),
+                jawline=float(params.get("jawline", 0.45)),
+                double_chin=float(params.get("double_chin", 0.40)),
+            )
+            # Landmarks cached for makeup refer to the pre-warp geometry.
+            landmarks = None
         elif name in {"makeup.skin_smooth", "makeup.lip_tint", "makeup.blush"}:
             if landmarks is None:
                 landmarks = makeup.detect_landmarks(output)
@@ -74,4 +86,3 @@ def render_plan(
         else:
             raise PipelineError(f"Unsupported EditScript operation: {name}")
     return output, output_alpha
-

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Codx Photo Editor API",
-    "version": "0.2.2",
-    "summary": "Deterministic, AI-planned photo retouching with makeup and Instagram export.",
+    "version": "0.2.3",
+    "summary": "Deterministic, AI-planned photo retouching with makeup, targeted jawline refinement and Instagram export.",
     "description": "Upload one base photo and a natural-language request. An OpenAI-compatible planner proposes a typed EditScript; the service validates it and renders only allowlisted deterministic operations."
   },
   "servers": [
@@ -353,6 +353,7 @@
             "type": "object",
             "properties": {
               "face_landmarks": { "type": "boolean" },
+              "face_shape": { "type": "boolean" },
               "makeup": { "type": "boolean" },
               "instagram_export": { "type": "boolean" }
             }
@@ -393,6 +394,7 @@
             "enum": [
               "auto_tune",
               "face_shadow_lift",
+              "face.jawline_refine",
               "makeup.skin_smooth",
               "makeup.lip_tint",
               "makeup.blush",
@@ -401,7 +403,7 @@
           },
           "params": {
             "type": "object",
-            "description": "Operation-specific parameters. export.instagram_feed takes an empty object."
+            "description": "Operation-specific parameters. face.jawline_refine requires target (the 0-based face index) plus optional jawline and double_chin values in 0..1. export.instagram_feed takes an empty object."
           }
         }
       },

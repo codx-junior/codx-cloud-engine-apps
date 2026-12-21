@@ -124,6 +124,11 @@
                 <td>Local shadow lift inside detected face masks, protecting eyes, lips and highlights.</td>
               </tr>
               <tr>
+                <td><code>face.jawline_refine</code></td>
+                <td><code>target</code>: 0-based face index (exactly one face)<br><code>jawline</code>: 0–1<br><code>double_chin</code>: 0–1</td>
+                <td>Narrows the selected person's lower jaw and lifts the submental/double-chin area. Lips, upper face and other people stay protected.</td>
+              </tr>
+              <tr>
                 <td><code>makeup.skin_smooth</code></td>
                 <td><code>strength</code>: 0–1</td>
                 <td>Edge-preserving smoothing only on facial skin; no geometry changes.</td>
@@ -151,11 +156,14 @@
           <li>A generic “face makeup” request permits the three makeup operations; the planner may choose a natural subset.</li>
           <li>“Red lips” permits only <code>makeup.lip_tint</code>; “blush” permits only <code>makeup.blush</code>.</li>
           <li>“For Instagram” or “4:5” permits <code>export.instagram_feed</code>.</li>
+          <li>“Jawline” or “double chin” requests permit <code>face.jawline_refine</code> and require one target person. The planning preview marks each detected face with a numbered badge so the planner can select the person named in the request.</li>
+          <li>The jawline operation targets exactly one face. A request naming one person in a group changes that face only; if the person cannot be identified confidently, the planner declines.</li>
           <li>Operations outside the request are rejected by the validator. Unsupported operations are declined rather than substituted.</li>
         </ul>
         <div class="callout warning">
-          Face reshaping, eye makeup, eyeliner, lashes, brows, dress/body fitting,
-          background replacement, inpainting and generative edits are not supported.
+          Other face reshaping, eye makeup, eyeliner, lashes, brows, dress/body
+          fitting, background replacement, inpainting and generative edits are not
+          supported.
         </div>
       </section>
 
@@ -171,6 +179,11 @@
             <h3>Targeted makeup</h3>
             <pre><code>Give me red lips and blush.</code></pre>
             <p>Plans only lip tint and blush.</p>
+          </article>
+          <article>
+            <h3>Jawline target</h3>
+            <pre><code>Suaviza la mandíbula y papada de la chica rubia, prepara la foto para IG</code></pre>
+            <p>Refines only the described person's jawline and double chin, then auto-tunes and crops for Instagram.</p>
           </article>
           <article>
             <h3>Instagram post</h3>
@@ -211,6 +224,7 @@
           <li>Input: JPEG, PNG or WebP; maximum 25 MB and 16 MP; output: PNG.</li>
           <li>The planner receives a downscaled JPEG preview plus analysis. Full-resolution pixels stay on the service host.</li>
           <li>Makeup needs a visible face and the MediaPipe Face Landmarker runtime. If it is unavailable, makeup is refused.</li>
+          <li>Jawline/double-chin refinement is a local geometric remap of one selected face. It refuses profiles, extreme poses, heavy occlusions, missing landmarks or requests targeting more than one face.</li>
           <li>Shadow lifting is tone/color correction, not relighting or inpainting. The service does not synthesize missing detail.</li>
           <li>Basic-auth credentials are generated at deployment and shown in the engine usage output.</li>
         </ul>
@@ -220,7 +234,7 @@
         <p>
           Source and operator notes: <a href="https://github.com/codx-junior/codx-cloud-engine-apps/tree/main/apps/photo-editor" target="_blank" rel="noreferrer">codx-cloud-engine-apps / apps / photo-editor</a>.
         </p>
-        <p>Documented API version: 0.2.2.</p>
+        <p>Documented API version: 0.2.3.</p>
       </footer>
     </main>
   </body>

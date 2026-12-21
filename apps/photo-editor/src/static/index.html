@@ -32,7 +32,7 @@
           <code>EditScript</code>, then a deterministic renderer applies it.
           Phase 2 supports <strong>auto tune</strong>,
           <strong>face-shadow lifting</strong>, controlled
-          <strong>face makeup</strong>, and a group-aware 4:5
+          <strong>face makeup</strong>, targeted <strong>jawline refinement</strong>, and a group-aware 4:5
           <strong>Instagram export</strong>.
         </p>
       </section>
@@ -69,6 +69,7 @@
               <button type="button" class="chip" data-prompt="Remove the shadows around the face.">Remove face shadows</button>
               <button type="button" class="chip" data-prompt="Auto tune this photo and remove the shadows around the face.">Both</button>
               <button type="button" class="chip" data-prompt="Apply face makeup with skin smoothing, a subtle rose lip tint and a soft peach blush.">Face makeup</button>
+              <button type="button" class="chip" data-prompt="Refine the jawline and double chin of the woman on the right, then prepare it for IG.">Jawline</button>
               <button type="button" class="chip" data-prompt="Auto tune this photo, remove the shadows around the face, and export it as a 4:5 Instagram post.">IG-ready</button>
             </div>
 
@@ -147,13 +148,18 @@
           </article>
           <article>
             <span class="scope-index">D</span>
+            <h3>Jawline &amp; chin</h3>
+            <p>Refines the jawline and double chin of one described person using face landmarks. Lips, upper face and the other people are untouched.</p>
+          </article>
+          <article>
+            <span class="scope-index">E</span>
             <h3>For Instagram</h3>
             <p>When requested, a group-aware 4:5 crop is exported at 1080×1350 pixels. No pixels are invented.</p>
           </article>
           <article class="out">
-            <span class="scope-index">E</span>
+            <span class="scope-index">F</span>
             <h3>Not yet</h3>
-            <p>Dress/body fitting, face reshaping, eye/brow makeup, background replacement and generative edits are intentionally declined.</p>
+            <p>Dress/body fitting, other face reshaping, eye/brow makeup, background replacement and generative edits are intentionally declined.</p>
           </article>
         </div>
       </section>

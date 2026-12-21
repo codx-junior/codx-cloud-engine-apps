@@ -19,9 +19,10 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 import planner
 import retouch
 import makeup
+import face_shape
 import pipeline
 
-APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.2")
+APP_VERSION = os.environ.get("CJ_APP_VERSION", "0.2.3")
 DATA_DIR = Path(os.environ.get("PHOTO_EDITOR_DATA_DIR", "/var/lib/cj-photo-editor"))
 JOBS_DIR = DATA_DIR / "jobs"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -243,6 +244,7 @@ def _info():
             "operations": [
                 "auto_tune",
                 "face_shadow_lift",
+                "face.jawline_refine",
                 "makeup.skin_smooth",
                 "makeup.lip_tint",
                 "makeup.blush",
@@ -250,6 +252,7 @@ def _info():
             ],
             "capabilities": {
                 "face_landmarks": makeup.is_available(),
+                "face_shape": makeup.is_available(),
                 "makeup": makeup.is_available(),
                 "instagram_export": True,
             },
@@ -296,7 +299,10 @@ def _edit():
         retouch.encode_png(decoded.rgb, decoded.alpha, decoded.icc_profile)
     )
     analysis = retouch.analyze_image(decoded.rgb, decoded)
-    analysis["capabilities"] = {"makeup": makeup.is_available()}
+    analysis["capabilities"] = {
+        "face_shape": makeup.is_available(),
+        "makeup": makeup.is_available(),
+    }
     ai_preview = retouch.encode_preview(
         decoded.rgb, decoded.alpha, max_size=768, quality=82
     )
@@ -334,7 +340,12 @@ def _edit():
             rendered, rendered_alpha = pipeline.render_plan(
                 decoded.rgb, decoded.alpha, plan, analysis["faces"]
             )
-        except (retouch.RetouchError, makeup.MakeupError, pipeline.PipelineError) as exc:
+        except (
+            retouch.RetouchError,
+            makeup.MakeupError,
+            face_shape.FaceShapeError,
+            pipeline.PipelineError,
+        ) as exc:
             response["supported"] = False
             response["summary"] = str(exc)
             response["message"] = str(exc)

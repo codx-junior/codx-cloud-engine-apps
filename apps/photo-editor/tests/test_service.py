@@ -32,6 +32,7 @@ os.environ["PHOTO_EDITOR_FACE_LANDMARKER_MODEL"] = "/nonexistent/face_landmarker
 
 import app as service  # noqa: E402
 import delivery  # noqa: E402
+import face_shape  # noqa: E402
 import makeup  # noqa: E402
 import pipeline  # noqa: E402
 import planner  # noqa: E402
@@ -50,6 +51,22 @@ def gradient_image(width: int = 160, height: int = 120) -> np.ndarray:
         ]
     ).astype(np.uint8)
     return rgb
+
+
+def synthetic_face_landmarks() -> np.ndarray:
+    landmarks = np.zeros((478, 2), dtype=np.float32)
+    landmarks[:] = [200.0, 180.0]
+    landmarks[234] = [100.0, 200.0]
+    landmarks[454] = [300.0, 200.0]
+    landmarks[10] = [200.0, 100.0]
+    landmarks[152] = [200.0, 260.0]
+    for position, index in enumerate(makeup.LIP_OUTER):
+        angle = 2.0 * np.pi * position / len(makeup.LIP_OUTER)
+        landmarks[index] = [200.0 + 34.0 * np.cos(angle), 205.0 + 16.0 * np.sin(angle)]
+    for position, index in enumerate(face_shape.JAW_INDICES):
+        angle = np.deg2rad(160.0 - 140.0 * position / (len(face_shape.JAW_INDICES) - 1))
+        landmarks[index] = [200.0 + 100.0 * np.cos(angle), 205.0 + 55.0 * np.sin(angle)]
+    return landmarks
 
 
 class RetouchTests(unittest.TestCase):
@@ -83,6 +100,24 @@ class RetouchTests(unittest.TestCase):
     def test_face_shadow_lift_requires_face(self):
         with self.assertRaises(retouch.RetouchError):
             retouch.face_shadow_lift(gradient_image(), [], 0.4, 0.4)
+
+    def test_jawline_refinement_changes_only_its_local_region(self):
+        rgb = gradient_image(400, 400)
+        faces = [{"box": {"x": 100, "y": 100, "w": 200, "h": 160}}]
+        with patch.object(
+            face_shape, "_detect_landmarks", return_value=synthetic_face_landmarks()
+        ):
+            result, alpha = face_shape.refine_jawline(rgb, None, faces, 0, 0.7, 0.6)
+        self.assertIsNone(alpha)
+        self.assertEqual(result.shape, rgb.shape)
+        self.assertFalse(np.array_equal(result, rgb))
+        self.assertTrue(np.array_equal(result[:20, :20], rgb[:20, :20]))
+
+    def test_jawline_refinement_rejects_unknown_face(self):
+        rgb = gradient_image(400, 400)
+        faces = [{"box": {"x": 100, "y": 100, "w": 200, "h": 160}}]
+        with self.assertRaises(face_shape.FaceShapeError):
+            face_shape.refine_jawline(rgb, None, faces, 1, 0.5, 0.4)
 
     def test_pipeline_rejects_unknown_operation(self):
         with self.assertRaises(pipeline.PipelineError):
@@ -131,10 +166,24 @@ class RetouchTests(unittest.TestCase):
 
 
 class PlannerTests(unittest.TestCase):
-    def analysis(self, faces: int = 0, makeup_available: bool = True) -> dict:
+    def analysis(
+        self,
+        faces: int = 0,
+        makeup_available: bool = True,
+        face_shape_available: bool = True,
+    ) -> dict:
         return {
-            "faces": [{"index": i} for i in range(faces)],
-            "capabilities": {"makeup": makeup_available},
+            "faces": [
+                {
+                    "index": i,
+                    "box": {"x": 80 + i * 160, "y": 100, "w": 100, "h": 120},
+                }
+                for i in range(faces)
+            ],
+            "capabilities": {
+                "makeup": makeup_available,
+                "face_shape": face_shape_available,
+            },
             "suggestions": {
                 "auto_tune": {"style": "natural", "strength": 0.7},
                 "face_shadow_lift": {"applicable": bool(faces), "strength": 0.45, "feather": 0.45},
@@ -155,6 +204,15 @@ class PlannerTests(unittest.TestCase):
         self.assertIsNone(planner.out_of_scope_reason("Remove the shadows around the face"))
         self.assertIsNone(planner.out_of_scope_reason("Auto tune this photo"))
         self.assertIsNone(planner.out_of_scope_reason("Auto tune this photo and remove face shadows"))
+        self.assertIsNone(
+            planner.out_of_scope_reason(
+                "Suaviza la mandíbula y papada de la chica rubia, prepara la foto para IG"
+            )
+        )
+        self.assertIsNone(
+            planner.out_of_scope_reason("Slim the jawline and double chin of the woman on the right")
+        )
+        self.assertIsNotNone(planner.out_of_scope_reason("Reshape my nose"))
 
     def test_request_scope_for_makeup(self):
         scope = planner.request_scope("Face makeup")
@@ -178,6 +236,16 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(
             broad.required, frozenset({"auto_tune", "export.instagram_feed"})
         )
+
+    def test_request_scope_for_jawline_target(self):
+        scope = planner.request_scope(
+            "Suaviza la mandíbula y papada de la chica rubia, prepara la foto para IG"
+        )
+        self.assertEqual(
+            scope.required,
+            frozenset({"face.jawline_refine", "export.instagram_feed"}),
+        )
+        self.assertIn("auto_tune", scope.allowed)
 
     def test_normalize_clamps_and_deduplicates(self):
         plan = planner.normalize_plan(
@@ -224,6 +292,60 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(plan["ops"][2]["params"]["shade"], "rose")
         self.assertEqual(plan["ops"][2]["params"]["intensity"], 1.0)
 
+    def test_normalize_jawline_targets_one_face(self):
+        plan = planner.normalize_plan(
+            {
+                "summary": "jawline",
+                "ops": [
+                    {
+                        "op": "face.jawline_refine",
+                        "params": {"target": 1, "jawline": 0.6, "double_chin": 0.5},
+                    }
+                ],
+            },
+            self.analysis(2),
+        )
+        self.assertFalse(plan["unsupported"])
+        self.assertEqual(
+            plan["ops"][0]["params"],
+            {"target": 1, "jawline": 0.6, "double_chin": 0.5},
+        )
+        invalid = planner.normalize_plan(
+            {
+                "summary": "jawline",
+                "ops": [{"op": "face.jawline_refine", "params": {"target": 4}}],
+            },
+            self.analysis(2),
+        )
+        self.assertTrue(invalid["unsupported"])
+        missing = planner.normalize_plan(
+            {
+                "summary": "jawline",
+                "ops": [{"op": "face.jawline_refine", "params": {}}],
+            },
+            self.analysis(2),
+        )
+        self.assertTrue(missing["unsupported"])
+        single = planner.normalize_plan(
+            {
+                "summary": "jawline",
+                "ops": [{"op": "face.jawline_refine", "params": {}}],
+            },
+            self.analysis(1),
+        )
+        self.assertEqual(single["ops"][0]["params"]["target"], 0)
+        with self.assertRaises(planner.PlannerError):
+            planner.normalize_plan(
+                {
+                    "summary": "jawline",
+                    "ops": [
+                        {"op": "face.jawline_refine", "params": {"target": 0}},
+                        {"op": "face.jawline_refine", "params": {"target": 1}},
+                    ],
+                },
+                self.analysis(2),
+            )
+
     def test_normalize_rejects_unknown_operation(self):
         with self.assertRaises(planner.PlannerError):
             planner.normalize_plan(
@@ -266,11 +388,34 @@ class PlannerTests(unittest.TestCase):
             "Crop to 4:5 for Instagram", self.analysis(0)
         )
         self.assertEqual([op["op"] for op in ig_plan["ops"]], ["export.instagram_feed"])
+        jaw_plan = planner.heuristic_plan(
+            "Slim the jawline on the right", self.analysis(2)
+        )
+        self.assertEqual(
+            jaw_plan["ops"],
+            [
+                {
+                    "op": "face.jawline_refine",
+                    "params": {"target": 1, "jawline": 0.4, "double_chin": 0.35},
+                }
+            ],
+        )
 
     def test_face_makeup_requires_landmark_runtime(self):
         config = planner.AIConfig(api_key="test", vision=False)
         plan, info = planner.plan_edit(
             "Face makeup", self.analysis(1, makeup_available=False), None, config
+        )
+        self.assertTrue(plan["unsupported"])
+        self.assertEqual(info["provider"], "capability-check")
+
+    def test_jawline_requires_landmark_runtime(self):
+        config = planner.AIConfig(api_key="test", vision=False)
+        plan, info = planner.plan_edit(
+            "Slim the jawline of the woman on the right",
+            self.analysis(2, face_shape_available=False),
+            None,
+            config,
         )
         self.assertTrue(plan["unsupported"])
         self.assertEqual(info["provider"], "capability-check")
@@ -306,6 +451,28 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse(plan["unsupported"])
         self.assertEqual([op["op"] for op in plan["ops"]], ["makeup.lip_tint"])
         self.assertFalse(info["fallback"])
+
+    def test_ai_plan_targets_one_face_for_jawline(self):
+        config = planner.AIConfig(api_key="test", vision=False)
+        raw = {
+            "summary": "jpg",
+            "ops": [
+                {
+                    "op": "face.jawline_refine",
+                    "params": {"target": 1, "jawline": 0.55, "double_chin": 0.5},
+                }
+            ],
+        }
+        with patch.object(planner, "_chat", return_value=(raw, {})):
+            plan, info = planner.plan_edit(
+                "Suaviza la mandíbula de la chica rubia",
+                self.analysis(2),
+                None,
+                config,
+            )
+        self.assertFalse(plan["unsupported"])
+        self.assertFalse(info["fallback"])
+        self.assertEqual(plan["ops"][0]["params"]["target"], 1)
 
     def test_missing_requested_makeup_operation_triggers_fallback(self):
         config = planner.AIConfig(api_key="test", vision=False)
@@ -356,6 +523,7 @@ class ApiTests(unittest.TestCase):
             [
                 "auto_tune",
                 "face_shadow_lift",
+                "face.jawline_refine",
                 "makeup.skin_smooth",
                 "makeup.lip_tint",
                 "makeup.blush",
@@ -378,6 +546,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(schema["openapi"], "3.1.0")
         self.assertEqual(schema["info"]["version"], service.APP_VERSION)
         self.assertIn("/api/v1/edit", schema["paths"])
+        self.assertIn(
+            "face.jawline_refine",
+            schema["components"]["schemas"]["Operation"]["properties"]["op"]["enum"],
+        )
         self.assertEqual(
             schema["components"]["securitySchemes"]["basicAuth"]["scheme"], "basic"
         )
