@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # Public API.
+    api_token: SecretStr = Field(min_length=16)
+    max_agent_input_chars: int = Field(default=20_000, ge=1, le=200_000)
+    max_test_goal_chars: int = Field(default=8_000, ge=1, le=100_000)
+    max_test_context_chars: int = Field(default=20_000, ge=0, le=200_000)
+    max_pending_jobs: int = Field(default=100, ge=1, le=10_000)
+
+    # Standard OpenAI-compatible provider settings.
+    ai_base_url: str
+    ai_api_key: SecretStr
+    ai_model: str = Field(min_length=1)
+    ai_max_tokens: int = Field(default=8192, ge=256, le=131_072)
+    agent_llm_timeout_seconds: float = Field(default=120, gt=0, le=1_800)
+    agent_llm_max_retries: int = Field(default=2, ge=0, le=10)
+
+    # Paths.
+    data_dir: Path = Path("/var/lib/cj-playwright-desktop/data")
+    tests_dir: Path = Path("/var/lib/cj-playwright-desktop/tests")
+    test_runner_user: str = "cj-playwright-runner"
+    test_runner_command: str = "/opt/cj-playwright-desktop/bin/run-test"
+    vnc_auth_helper: str = "/opt/cj-playwright-desktop/bin/set-vnc-auth"
+    vnc_auth_disabled_file: Path = Path("/etc/cj-playwright-desktop/vnc-auth-disabled")
+
+    # Agent tasks.
+    agent_max_steps: int = Field(default=60, ge=1, le=500)
+    agent_timeout_seconds: float = Field(default=600, gt=0, le=7_200)
+    agent_max_failures: int = Field(default=3, ge=1, le=20)
+    agent_context_tasks: int = Field(default=3, ge=0, le=20)
+    agent_context_chars: int = Field(default=1_500, ge=100, le=20_000)
+
+    # Persistent visible browser.
+    browser_headless: bool = False
+    browser_autostart: bool = False
+    browser_executable_path: str | None = None
+    browser_no_sandbox: bool = True
+    browser_start_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    browser_command_timeout_ms: int = Field(default=30_000, ge=100, le=120_000)
+    max_command_timeout_ms: int = Field(default=120_000, ge=100, le=300_000)
+    page_text_max_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
+    page_links_max: int = Field(default=200, ge=0, le=2_000)
+
+    # AI-generated Playwright tests.
+    test_max_attempts: int = Field(default=3, ge=1, le=5)
+    test_generation_timeout_seconds: float = Field(default=120, gt=0, le=1_800)
+    test_llm_max_tokens: int = Field(default=4_096, ge=256, le=65_536)
+    test_run_timeout_seconds: float = Field(default=180, gt=0, le=1_800)
+    test_output_max_chars: int = Field(default=20_000, ge=1_000, le=200_000)
+
+    @field_validator("api_token", "ai_api_key")
+    @classmethod
+    def _secret_not_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("secret values must not be blank")
+        return value
+
+    @field_validator("ai_base_url")
+    @classmethod
+    def _valid_ai_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("AI_BASE_URL must be an absolute http(s) URL")
+        if parsed.username or parsed.password:
+            raise ValueError("AI_BASE_URL must not contain credentials")
+        return value
+
+    @field_validator("browser_executable_path")
+    @classmethod
+    def _blank_executable_is_none(cls, value: str | None) -> str | None:
+        return value.strip() if value and value.strip() else None

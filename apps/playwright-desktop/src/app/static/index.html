@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Playwright Desktop</title>
+  <style>
+    :root { color-scheme: dark; --bg:#090d16; --card:#111827; --muted:#94a3b8; --line:#243044; --accent:#38bdf8; --accent2:#22c55e; --err:#fb7185; }
+    * { box-sizing: border-box; }
+    body { margin:0; background: radial-gradient(1100px 600px at 10% -10%, #12314a 0%, var(--bg) 55%); color:#e5edf7; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 28px; border-bottom:1px solid var(--line); background:rgba(9,13,22,.78); backdrop-filter: blur(10px); position:sticky; top:0; z-index:2; }
+    h1 { font-size: 19px; margin:0; letter-spacing:-.02em; }
+    h1 span { color: var(--accent); }
+    nav { display:flex; flex-wrap:wrap; gap:10px; }
+    a { color: var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .navlink { border:1px solid var(--line); border-radius:999px; padding:7px 12px; font-size:13px; background:#0d1522; }
+    main { width:min(1180px, 94vw); margin: 28px auto 60px; }
+    .intro { color:var(--muted); max-width: 900px; line-height:1.55; margin: 0 0 22px; }
+    .auth { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:14px; border:1px solid var(--line); border-radius:14px; background:rgba(17,24,39,.78); margin-bottom:20px; }
+    input, textarea, select, button { font:inherit; }
+    input, textarea, select { width:100%; border:1px solid var(--line); border-radius:9px; background:#0a1220; color:#e5edf7; padding:10px 12px; }
+    textarea { min-height:84px; resize:vertical; line-height:1.4; }
+    input:focus, textarea:focus, select:focus { outline:2px solid #1d4ed8; outline-offset:1px; border-color:transparent; }
+    button { cursor:pointer; border:1px solid #1e4e73; border-radius:9px; background:#0c4a6e; color:#e0f2fe; padding:10px 14px; font-weight:650; }
+    button:hover { background:#075985; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    button.secondary { background:#172033; border-color:var(--line); color:#dbeafe; }
+    .auth input { max-width: 520px; }
+    .pill { border:1px solid var(--line); border-radius:999px; padding:6px 11px; color:var(--muted); font-size:12px; }
+    .pill.ok { color:#86efac; border-color:#166534; }
+    .pill.bad { color:var(--err); border-color:#7f1d1d; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
+    .card { border:1px solid var(--line); border-radius:16px; padding:18px; background:rgba(17,24,39,.86); box-shadow:0 20px 60px rgba(0,0,0,.2); }
+    .card.wide { grid-column: 1 / -1; }
+    .card h2 { margin:0 0 6px; font-size:16px; }
+    .card p.hint { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.45; }
+    label { display:block; color:#b6c4d8; font-size:12px; font-weight:650; margin:10px 0 5px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .row > * { flex: 0 0 auto; }
+    .check { display:flex; align-items:center; gap:8px; color:#b6c4d8; font-size:12px; font-weight:500; margin:12px 0 0; }
+    .check input { width:auto; }
+    .muted { color:var(--muted); font-size:12px; }
+    .error { color:var(--err); }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:10px; background:#070c15; padding:12px; font-size:12px; line-height:1.45; max-height:360px; overflow:auto; }
+    details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+    summary { cursor:pointer; color:#bae6fd; font-weight:650; font-size:13px; }
+    #pages { margin:10px 0 0; padding-left:18px; color:var(--muted); font-size:12px; }
+    .statusline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .step { color:var(--muted); font-size:12px; }
+    .desktop-embed { width:100%; aspect-ratio:16 / 9; margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#000; }
+    .desktop-embed[hidden] { display:none; }
+    .desktop-embed iframe { width:100%; height:100%; border:0; display:block; }
+    .desktop-embed:fullscreen { width:100vw; height:100vh; aspect-ratio:auto; border:0; border-radius:0; }
+    .task-list { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+    details.task { margin:0; border:1px solid var(--line); border-top:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#0b1423; }
+    details.task > summary { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    details.task pre { margin-top:10px; }
+    .task-summary { color:#dbeafe; font-size:13px; }
+    .task-session { color:var(--muted); font-size:12px; }
+    #desktopCard { scroll-margin-top: 84px; }
+    @media (max-width: 820px) { .grid { grid-template-columns:1fr; } .card.wide { grid-column:auto; } header { align-items:flex-start; flex-direction:column; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Playwright <span>Desktop</span></h1>
+  <nav>
+    <button class="navlink" id="openDesktop" type="button">Open KDE desktop</button>
+    <a class="navlink" href="/docs" target="_blank" rel="noopener">API docs</a>
+    <a class="navlink" href="/llms.txt" target="_blank" rel="noopener">LLM guide</a>
+  </nav>
+</header>
+<main>
+  <p class="intro">
+    A persistent Debian KDE desktop with a visible browser, Playwright automation, an AI browser agent and AI-generated Playwright tests.
+    Enter the API token from the engine deployment usage output. The initial VNC password is also in that usage output and can be changed below.
+  </p>
+
+  <div class="auth">
+    <input id="token" type="password" placeholder="Deployment API token" autocomplete="off" spellcheck="false">
+    <button id="saveToken" class="secondary">Save token</button>
+    <span id="tokenState" class="pill">token not loaded</span>
+  </div>
+
+  <div class="grid">
+    <section class="card wide">
+      <h2>Persistent browser</h2>
+      <p class="hint">Each browser engine keeps its own persistent profile, visible on the KDE desktop. Logins and cookies survive API restarts. Agent tasks and the command API share the active browser and run one at a time.</p>
+      <div class="statusline">
+        <span id="browserState" class="pill">not checked</span>
+        <button id="startBrowser">Start browser</button>
+        <button id="takeShot" class="secondary">Download screenshot</button>
+      </div>
+      <label for="browserEngine">Browser engine</label>
+      <div class="row">
+        <select id="browserEngine" style="width:auto;min-width:220px"></select>
+        <button id="applyBrowserEngine" class="secondary" type="button">Switch browser</button>
+        <span id="browserEngineMessage" class="muted"></span>
+      </div>
+      <div id="browserMessage" class="muted" style="margin-top:10px"></div>
+      <ul id="pages"></ul>
+    </section>
+
+    <section class="card wide" id="desktopCard">
+      <h2>KDE desktop</h2>
+      <p class="hint">Open the persistent KDE desktop and the active browser right here. Use it to log in, accept cookies or solve a CAPTCHA; the agent shares the same browser. The VNC password is required unless you disabled it.</p>
+      <div class="statusline">
+        <button id="openEmbeddedDesktop" type="button">Open embedded desktop</button>
+        <button id="closeEmbeddedDesktop" class="secondary" type="button" hidden>Close</button>
+        <button id="fullscreenDesktop" class="secondary" type="button" hidden>Fullscreen</button>
+        <a class="navlink" href="/vnc/vnc.html?autoconnect=true&resize=scale" target="_blank" rel="noopener">Open in new tab</a>
+      </div>
+      <div id="desktopEmbed" class="desktop-embed" hidden>
+        <iframe id="desktopFrame" title="KDE desktop via noVNC" allow="clipboard-read; clipboard-write" allowfullscreen></iframe>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Desktop access</h2>
+      <p class="hint">The noVNC connection uses the VNC password. Set a new one here at any time; changing it disconnects current noVNC sessions. The password field is hidden by default.</p>
+      <div class="statusline">
+        <span id="vncState" class="pill">not checked</span>
+      </div>
+      <label for="vncPassword">New VNC password (6–8 letters or digits)</label>
+      <input id="vncPassword" type="password" minlength="6" maxlength="8" autocomplete="new-password" placeholder="Hidden password">
+      <label class="check"><input id="vncDisable" type="checkbox"> Disable VNC authentication (not recommended; anyone with the desktop URL can connect)</label>
+      <div class="row" style="margin-top:12px">
+        <button id="updateVnc">Update VNC password</button>
+        <button id="toggleVnc" class="secondary" type="button">Show</button>
+        <button id="generateVnc" class="secondary" type="button">Generate random</button>
+        <span id="vncMessage" class="muted"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Agent task</h2>
+      <p class="hint">Natural-language browser work on the persistent browser. Choose the engine in the Persistent browser card, then pick an open tab/session to reuse it across multiple queued tasks. Tasks run one at a time and can target the same tab.</p>
+      <label for="agentSession">Browser session (open tab)</label>
+      <select id="agentSession"><option value="">Active tab at run time</option></select>
+      <label for="agentInput">Instruction</label>
+      <textarea id="agentInput" placeholder="Open https://example.com and return the exact page title."></textarea>
+      <div class="row" style="margin-top:12px">
+        <button id="runAgent">Run agent task</button>
+        <span id="agentState" class="muted"></span>
+      </div>
+      <div id="agentTasks" class="task-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>AI Playwright test</h2>
+      <p class="hint">The model writes a pytest-playwright test, runs it in an isolated headless browser, and repairs failures. Artifacts include failure screenshots, video and traces.</p>
+      <label for="testBrowser">Test browser</label>
+      <select id="testBrowser"></select>
+      <label for="testUrl">Start URL</label>
+      <input id="testUrl" placeholder="https://example.com/">
+      <label for="testGoal">What should the test verify?</label>
+      <textarea id="testGoal" placeholder="Verify the page has the title 'Example Domain' and a visible H1."></textarea>
+      <label for="testContext">Extra context (optional)</label>
+      <textarea id="testContext" style="min-height:58px" placeholder="Known selectors, expected data, constraints..."></textarea>
+      <div class="row" style="margin-top:12px">
+        <button id="runTest">Generate and run test</button>
+        <span id="testState" class="muted"></span>
+      </div>
+      <div id="testOutput" style="margin-top:12px"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tokenInput = $("token");
+  const STORAGE_KEY = "playwright_desktop_api_token";
+  let token = localStorage.getItem(STORAGE_KEY) || "";
+  tokenInput.value = token;
+
+  function setPill(el, text, kind) {
+    el.textContent = text;
+    el.className = "pill" + (kind ? " " + kind : "");
+  }
+
+  function setToken(value, save) {
+    token = value.trim();
+    if (save) localStorage.setItem(STORAGE_KEY, token);
+    setPill($("tokenState"), token ? "token loaded" : "token not loaded", token ? "ok" : "");
+  }
+
+  async function api(path, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (token) headers.set("Authorization", "Bearer " + token);
+    if (options.body && typeof options.body !== "string") {
+      headers.set("Content-Type", "application/json");
+      options.body = JSON.stringify(options.body);
+    }
+    const response = await fetch(path, { ...options, headers });
+    if (!response.ok) {
+      let message = "HTTP " + response.status;
+      try {
+        const data = await response.json();
+        message = (data.error && data.error.message) || message;
+      } catch (_) {}
+      throw new Error(message);
+    }
+    const type = response.headers.get("content-type") || "";
+    return type.includes("application/json") ? response.json() : response;
+  }
+
+  function clear(el) { el.replaceChildren(); }
+
+  function pre(text) {
+    const el = document.createElement("pre");
+    el.textContent = text || "";
+    return el;
+  }
+
+  async function refreshBrowser() {
+    if (!token) return;
+    try {
+      const data = await api("/v1/browser");
+      setPill($("browserState"), data.browser_busy ? "busy" : data.browser_running ? "running" : "stopped", data.browser_running ? "ok" : "");
+      $("browserMessage").textContent = data.browser_busy && !data.browser_running ? "Starting or busy..." : "";
+      clear($("pages"));
+      for (const page of data.pages || []) {
+        const li = document.createElement("li");
+        li.textContent = (page.active ? "● " : "○ ") + page.page_id + " — " + page.title + " — " + page.url;
+        $("pages").appendChild(li);
+      }
+      refreshAgentSessions(data.pages || []);
+      refreshBrowserEngines(data);
+    } catch (error) {
+      setPill($("browserState"), "error", "bad");
+      $("browserMessage").textContent = error.message;
+    }
+  }
+
+  function refreshAgentSessions(pages) {
+    const select = $("agentSession");
+    const current = select.value;
+    const options = [new Option("Active tab at run time", "")];
+    for (const page of pages) {
+      const title = String(page.title || page.url || "").replace(/\s+/g, " ").slice(0, 80);
+      options.push(new Option("#" + page.page_id + " — " + title, String(page.page_id)));
+    }
+    select.replaceChildren(...options);
+    select.value = Array.from(select.options).some((option) => option.value === current) ? current : "";
+  }
+
+  function refreshBrowserEngines(data) {
+    const engines = data.engines || [];
+    const select = $("browserEngine");
+    select.replaceChildren(
+      ...engines.map((engine) => {
+        const suffix = engine.id === "chromium" ? " (default)" : engine.available ? "" : " (unavailable)";
+        const option = new Option(engine.label + suffix, engine.id);
+        option.disabled = !engine.available;
+        return option;
+      }),
+    );
+    select.value = data.engine || "chromium";
+    $("applyBrowserEngine").disabled = Boolean(data.browser_busy);
+
+    const testSelect = $("testBrowser");
+    const current = testSelect.value || "chromium";
+    const available = engines.filter((engine) => engine.available);
+    testSelect.replaceChildren(
+      ...available.map((engine) => new Option(engine.id === "chromium" ? engine.label + " (default)" : engine.label, engine.id)),
+    );
+    testSelect.value = Array.from(testSelect.options).some((option) => option.value === current) ? current : "chromium";
+    testSelect.disabled = available.length === 0;
+  }
+
+  function setVncEnabled(enabled) {
+    $("vncDisable").checked = !enabled;
+    $("vncPassword").disabled = !enabled;
+    $("generateVnc").disabled = !enabled;
+    $("toggleVnc").disabled = !enabled;
+    $("vncPassword").type = "password";
+    $("toggleVnc").textContent = "Show";
+    setPill($("vncState"), enabled ? "VNC auth enabled" : "VNC auth disabled", enabled ? "ok" : "bad");
+  }
+
+  async function refreshDesktop() {
+    if (!token) return;
+    try {
+      const data = await api("/v1/desktop");
+      setVncEnabled(data.vnc_auth_enabled !== false);
+    } catch (error) {
+      setPill($("vncState"), "error", "bad");
+      $("vncMessage").textContent = error.message;
+    }
+  }
+
+  function randomVncPassword() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    const values = new Uint32Array(8);
+    crypto.getRandomValues(values);
+    let result = "";
+    for (const value of values) result += alphabet[value % alphabet.length];
+    return result;
+  }
+
+  $("saveToken").addEventListener("click", async () => {
+    setToken(tokenInput.value, true);
+    await refreshBrowser();
+    await refreshDesktop();
+  });
+
+  $("startBrowser").addEventListener("click", async () => {
+    $("browserMessage").textContent = "Starting the browser on the KDE desktop...";
+    try {
+      await api("/v1/browser/start", { method: "POST" });
+      await refreshBrowser();
+      $("browserMessage").textContent = "Browser is starting. Open the KDE desktop to see it.";
+    } catch (error) {
+      $("browserMessage").textContent = error.message;
+    }
+  });
+
+  $("applyBrowserEngine").addEventListener("click", async () => {
+    const select = $("browserEngine");
+    if (!select.value) return;
+    $("browserEngineMessage").textContent = "Switching browser...";
+    $("applyBrowserEngine").disabled = true;
+    try {
+      const result = await api("/v1/browser/engine", {
+        method: "PUT",
+        body: { engine: select.value },
+      });
+      await refreshBrowser();
+      $("browserEngineMessage").textContent = result.browser_running
+        ? "Browser switched and restarted. Each engine keeps its own profile."
+        : "Browser selected. Start it when ready.";
+    } catch (error) {
+      $("browserEngineMessage").textContent = error.message;
+      $("applyBrowserEngine").disabled = false;
+    }
+  });
+
+  $("takeShot").addEventListener("click", async () => {
+    $("browserMessage").textContent = "Capturing screenshot...";
+    try {
+      const response = await api("/v1/browser/screenshot?full_page=false");
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = "playwright-desktop-screenshot-" + stamp + ".png";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      await refreshBrowser();
+      $("browserMessage").textContent = "Screenshot downloaded.";
+    } catch (error) {
+      $("browserMessage").textContent = error.message;
+    }
+  });
+
+  function openEmbeddedDesktop() {
+    const frame = $("desktopFrame");
+    if (!frame.getAttribute("src")) {
+      frame.src = "/vnc/vnc.html?autoconnect=true&resize=scale";
+    }
+    $("desktopEmbed").hidden = false;
+    $("closeEmbeddedDesktop").hidden = false;
+    $("fullscreenDesktop").hidden = false;
+    $("desktopCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function closeEmbeddedDesktop() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    $("desktopFrame").removeAttribute("src");
+    $("desktopEmbed").hidden = true;
+    $("closeEmbeddedDesktop").hidden = true;
+    $("fullscreenDesktop").hidden = true;
+  }
+
+  $("openDesktop").addEventListener("click", openEmbeddedDesktop);
+  $("openEmbeddedDesktop").addEventListener("click", openEmbeddedDesktop);
+  $("closeEmbeddedDesktop").addEventListener("click", closeEmbeddedDesktop);
+  $("fullscreenDesktop").addEventListener("click", async () => {
+    const box = $("desktopEmbed");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await box.requestFullscreen();
+    } catch (error) {
+      $("browserMessage").textContent = error.message;
+    }
+  });
+
+  $("vncDisable").addEventListener("change", () => {
+    const disabled = $("vncDisable").checked;
+    $("vncPassword").disabled = disabled;
+    $("generateVnc").disabled = disabled;
+    $("toggleVnc").disabled = disabled;
+  });
+
+  $("toggleVnc").addEventListener("click", () => {
+    const input = $("vncPassword");
+    input.type = input.type === "password" ? "text" : "password";
+    $("toggleVnc").textContent = input.type === "password" ? "Show" : "Hide";
+  });
+
+  $("generateVnc").addEventListener("click", () => {
+    $("vncPassword").disabled = false;
+    $("vncDisable").checked = false;
+    $("vncPassword").value = randomVncPassword();
+    $("vncPassword").type = "password";
+    $("toggleVnc").textContent = "Show";
+    $("vncMessage").textContent = "Password generated. Click Show to read it.";
+  });
+
+  $("updateVnc").addEventListener("click", async () => {
+    const disabled = $("vncDisable").checked;
+    const password = $("vncPassword").value;
+    if (!disabled && !/^[A-Za-z0-9]{6,8}$/.test(password)) {
+      $("vncMessage").textContent = "Use 6–8 letters or digits for the VNC password, or check Disable VNC authentication.";
+      return;
+    }
+    $("vncMessage").textContent = "Updating VNC authentication...";
+    try {
+      const result = await api("/v1/desktop/vnc", {
+        method: "PUT",
+        body: disabled ? { disabled: true } : { password },
+      });
+      setVncEnabled(result.vnc_auth_enabled);
+      if (result.vnc_auth_enabled) {
+        $("vncPassword").value = "";
+        $("vncMessage").textContent = "VNC password updated. Reconnect noVNC with the new password.";
+      } else {
+        $("vncMessage").textContent = "VNC authentication disabled. Anyone with the desktop URL can connect.";
+      }
+    } catch (error) {
+      $("vncMessage").textContent = error.message;
+    }
+  });
+
+  const agentTaskCards = new Map();
+
+  function updateAgentTaskCard(task) {
+    let refs = agentTaskCards.get(task.id);
+    if (!refs) {
+      const details = document.createElement("details");
+      details.className = "task";
+      details.open = true;
+      const summary = document.createElement("summary");
+      const state = document.createElement("span");
+      state.className = "pill";
+      const session = document.createElement("span");
+      session.className = "task-session";
+      const text = document.createElement("span");
+      text.className = "task-summary";
+      summary.append(state, session, text);
+      const output = document.createElement("pre");
+      details.append(summary, output);
+      $("agentTasks").prepend(details);
+      refs = { details, state, session, text, output };
+      agentTaskCards.set(task.id, refs);
+    }
+    const terminal = ["completed", "failed", "cancelled"].includes(task.status);
+    const stage = task.stage && task.stage !== task.status && !terminal ? " · " + task.stage : "";
+    setPill(
+      refs.state,
+      task.status + stage,
+      task.status === "completed" ? "ok" : ["failed", "cancelled"].includes(task.status) ? "bad" : "",
+    );
+    refs.session.textContent = task.page_id == null ? "active tab at run time" : "tab #" + task.page_id;
+    refs.text.textContent = (task.input || "").replace(/\s+/g, " ").slice(0, 100);
+    refs.output.textContent = task.status === "completed"
+      ? (task.response || "")
+      : (task.error || (task.stage ? "stage: " + task.stage : task.status));
+    refs.output.className = ["failed", "cancelled"].includes(task.status) ? "error" : "";
+  }
+
+  async function trackAgentTask(taskId) {
+    for (;;) {
+      try {
+        const task = await api("/v1/agent/tasks/" + encodeURIComponent(taskId));
+        updateAgentTaskCard(task);
+        if (["completed", "failed", "cancelled"].includes(task.status)) return;
+      } catch (error) {
+        const refs = agentTaskCards.get(taskId);
+        if (refs) {
+          refs.output.textContent = error.message;
+          refs.output.className = "error";
+        }
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+  }
+
+  $("runAgent").addEventListener("click", async () => {
+    const input = $("agentInput").value.trim();
+    if (!input) { $("agentState").textContent = "Write an instruction first."; return; }
+    const body = { input };
+    if ($("agentSession").value) body.page_id = Number($("agentSession").value);
+    $("agentState").textContent = "submitting...";
+    try {
+      const task = await api("/v1/agent/tasks", { method: "POST", body });
+      updateAgentTaskCard(task);
+      $("agentInput").value = "";
+      $("agentState").textContent = "Task queued. You can submit another task for the same session.";
+      trackAgentTask(task.id);
+    } catch (error) {
+      $("agentState").textContent = "";
+      const el = pre(error.message);
+      el.className = "error";
+      $("agentTasks").prepend(el);
+    }
+  });
+
+  function renderTest(job) {
+    clear($("testOutput"));
+    const latest = job.attempts && job.attempts.length ? job.attempts[job.attempts.length - 1] : null;
+    if (latest) {
+      const log = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Runner output (attempt " + latest.attempt + ", " + latest.status + ")";
+      log.appendChild(summary);
+      log.appendChild(pre(latest.output || "(no output)"));
+      $("testOutput").appendChild(log);
+    }
+    if (latest && latest.artifacts && latest.artifacts.length) {
+      const details = document.createElement("details");
+      details.open = true;
+      const summary = document.createElement("summary");
+      summary.textContent = "Artifacts (" + latest.artifacts.length + ")";
+      details.appendChild(summary);
+      for (const artifact of latest.artifacts) {
+        const link = document.createElement("a");
+        link.href = "#";
+        link.className = "artifact-link";
+        link.dataset.url = artifact.url;
+        link.dataset.type = artifact.content_type;
+        link.dataset.filename = artifact.path.split("/").pop() || "artifact";
+        link.style.display = "block";
+        link.style.margin = "7px 0";
+        link.textContent = "Download " + artifact.path + (artifact.size ? " (" + artifact.size + " bytes)" : "");
+        details.appendChild(link);
+      }
+      $("testOutput").appendChild(details);
+    }
+    if (job.code || latest) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Generated test code";
+      details.appendChild(summary);
+      details.appendChild(pre(job.code || latest.code || ""));
+      $("testOutput").appendChild(details);
+    }
+    if (job.error) {
+      const el = pre(job.error);
+      el.className = "error";
+      $("testOutput").appendChild(el);
+    }
+  }
+
+  async function pollTest(jobId) {
+    for (;;) {
+      const job = await api("/v1/tests/" + encodeURIComponent(jobId));
+      $("testState").textContent = job.status + (job.stage ? " · " + job.stage : "");
+      renderTest(job);
+      if (["completed", "failed"].includes(job.status)) return;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+
+  $("runTest").addEventListener("click", async () => {
+    const url = $("testUrl").value.trim();
+    const goal = $("testGoal").value.trim();
+    if (!url || !goal) { $("testOutput").textContent = "URL and goal are required."; return; }
+    clear($("testOutput"));
+    $("testState").textContent = "submitting...";
+    try {
+      const job = await api("/v1/tests", {
+        method: "POST",
+        body: {
+          url,
+          goal,
+          context: $("testContext").value.trim() || undefined,
+          browser: $("testBrowser").value || "chromium",
+        },
+      });
+      await pollTest(job.id);
+    } catch (error) {
+      $("testState").textContent = "";
+      clear($("testOutput"));
+      const el = pre(error.message);
+      el.className = "error";
+      $("testOutput").appendChild(el);
+    }
+  });
+
+  $("testOutput").addEventListener("click", async (event) => {
+    const link = event.target.closest("a.artifact-link");
+    if (!link) return;
+    event.preventDefault();
+    try {
+      const response = await api(link.dataset.url);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = link.dataset.filename || "artifact";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch (error) {
+      alert("Could not download the artifact: " + error.message);
+    }
+  });
+
+  setToken(token, false);
+  refreshBrowser();
+  refreshDesktop();
+  setInterval(refreshBrowser, 15000);
+})();
+</script>
+</body>
+</html>

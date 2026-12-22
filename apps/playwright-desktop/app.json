@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "id": "playwright-desktop",
+  "version": "0.5.0",
+  "name": "Playwright Desktop",
+  "category": "Dev",
+  "description": "A persistent Debian KDE desktop in the browser with Playwright, browser profiles on a session volume, an OpenAI-compatible browser agent and AI-generated Playwright tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; open the desktop embedded, queue agent tasks per tab, and download screenshots. A human can share the same browser over noVNC while the agent works on logged-in sessions. Generated tests run in an isolated unprivileged runner with failure screenshots, video and traces.",
+  "image": "debian-12",
+  "port": 80,
+  "defaults": {
+    "cpus": 4,
+    "memory": 8,
+    "disk": 60
+  },
+  "website": "https://playwright-desktop.codx-junior.ai/",
+  "documentation": "https://playwright-desktop.codx-junior.ai/docs",
+  "tags": [
+    "playwright",
+    "browser",
+    "desktop",
+    "kde",
+    "testing",
+    "automation",
+    "ai",
+    "vnc"
+  ],
+  "env": {
+    "AI_BASE_URL": {
+      "description": "OpenAI-compatible API base URL. Defaults to DeepSeek.",
+      "default": "https://api.deepseek.com/v1",
+      "required": false,
+      "secret": false
+    },
+    "AI_API_KEY": {
+      "description": "OpenAI-compatible API key.",
+      "required": true,
+      "secret": true
+    },
+    "AI_MODEL": {
+      "description": "Chat model id used by the browser agent and test generator.",
+      "default": "deepseek-flash",
+      "required": false,
+      "secret": false
+    },
+    "API_TOKEN": {
+      "description": "Bearer token for the API. Optional hidden secret; leave blank to generate one at install time. It is printed in the usage output.",
+      "required": false,
+      "secret": true
+    },
+    "VNC_PASSWORD": {
+      "description": "Optional hidden VNC password (6-8 letters or digits). Leave blank to generate a random one. Set to 'disabled' to turn off VNC authentication, or change it later in the app control panel / PUT /v1/desktop/vnc. Disabling VNC authentication exposes the desktop to anyone with the URL.",
+      "required": false,
+      "secret": true
+    }
+  },
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "sessions",
+      "path": "/var/lib/cj-playwright-desktop",
+      "description": "Single session root on the persistent volume: browser profiles, KDE home, generated Playwright tests and artifacts, agent task history/chats, database, downloads and screenshots."
+    }
+  ]
+}

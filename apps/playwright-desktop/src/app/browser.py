@@ -1,0 +1,861 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from .browsers import (
+    SUPPORTED_ENGINES,
+    BrowserEngine,
+    engine_available,
+    engine_info,
+    get_engine,
+    read_selected_engine,
+    write_selected_engine,
+)
+from .config import Settings
+from .errors import AppError, conflict, not_found
+from .schemas import (
+    BrowserCommand,
+    CheckCommand,
+    ClickCommand,
+    CloseTabCommand,
+    FillCommand,
+    GoBackCommand,
+    GoForwardCommand,
+    GotoCommand,
+    HoverCommand,
+    LinkInfo,
+    NewTabCommand,
+    PageContent,
+    PageInfo,
+    PressCommand,
+    ReadPageCommand,
+    ReloadCommand,
+    ScreenshotCommand,
+    SelectOptionCommand,
+    SwitchTabCommand,
+    TypeCommand,
+    UncheckCommand,
+    WaitCommand,
+    WaitForCommand,
+)
+
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+os.environ.setdefault("BROWSER_USE_SETUP_LOGGING", "false")
+
+logger = logging.getLogger(__name__)
+_SCREENSHOT_ID_RE = re.compile(r"^shot_[A-Za-z0-9_-]{8,80}$")
+
+
+@dataclass
+class BrowserOutcome:
+    result: dict[str, Any] = field(default_factory=dict)
+    page: PageInfo | None = None
+    screenshot: bytes | None = None
+
+
+class PlaywrightRuntime:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.playwright: Any = None
+        self.chromium: Any = None
+        self.firefox: Any = None
+        self.webkit: Any = None
+        self.executable_path: str | None = None
+
+    async def start(self) -> None:
+        from playwright.async_api import async_playwright
+
+        self.playwright = await async_playwright().start()
+        self.chromium = self.playwright.chromium
+        self.firefox = self.playwright.firefox
+        self.webkit = self.playwright.webkit
+        self.executable_path = self.settings.browser_executable_path or self.chromium.executable_path
+        if not Path(self.executable_path).is_file():
+            raise RuntimeError(
+                "Chromium executable was not found. Install the Playwright Chromium browser "
+                "or set BROWSER_EXECUTABLE_PATH."
+            )
+        logger.info("Browser executable: %s", self.executable_path)
+
+    async def stop(self) -> None:
+        if self.playwright is not None:
+            with contextlib.suppress(Exception):
+                await self.playwright.stop()
+            self.playwright = None
+            self.chromium = None
+            self.firefox = None
+            self.webkit = None
+            self.executable_path = None
+
+
+class PersistentBrowser:
+    """One visible, persistent Chromium profile shared by the desktop, API and agent."""
+
+    def __init__(self, settings: Settings, runtime: PlaywrightRuntime, engine: BrowserEngine) -> None:
+        self.settings = settings
+        self.runtime = runtime
+        self.engine = engine
+        self._session: Any = None
+        self._pw_browser: Any = None
+        self._context: Any = None
+        self._cdp_url: str | None = None
+        self._started = False
+        self._pages: dict[int, Any] = {}
+        self._page_ids: dict[int, int] = {}
+        self._next_page_id = 0
+        self._active_page_id: int | None = None
+
+    @property
+    def session(self) -> Any:
+        if self._session is None:
+            raise RuntimeError("The browser session is not started.")
+        return self._session
+
+    @property
+    def supports_browser_use(self) -> bool:
+        return self.engine.use_browser_use
+
+    @property
+    def alive(self) -> bool:
+        if not self._started:
+            return False
+        try:
+            if self._context is not None:
+                browser = self._context.browser
+                return bool(browser and browser.is_connected())
+            if self._pw_browser is None:
+                return False
+            return bool(self._pw_browser.is_connected()) and bool(self._session and self._session.is_cdp_connected)
+        except Exception:
+            return False
+
+    def _launch_args(self) -> list[str]:
+        args = [
+            "--disable-dev-shm-usage",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-position=0,0",
+            "--window-size=1580,840",
+        ]
+        if self.settings.browser_no_sandbox:
+            args.extend(["--no-sandbox", "--disable-setuid-sandbox"])
+        return args
+
+    def _profile_dir(self) -> Path:
+        data_dir: Path = self.settings.data_dir
+        data_dir.mkdir(parents=True, exist_ok=True)
+        profile_dir = data_dir / self.engine.profile_dir
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        return profile_dir
+
+    async def start(self) -> None:
+        if self.alive:
+            return
+        if self._started:
+            await self.close()
+
+        data_dir: Path = self.settings.data_dir
+        profile_dir = self._profile_dir()
+        downloads_dir = data_dir / "downloads"
+        downloads_dir.mkdir(parents=True, exist_ok=True)
+
+        if not self.engine.use_browser_use:
+            browser_type = getattr(self.runtime, self.engine.family)
+            try:
+                context = await asyncio.wait_for(
+                    browser_type.launch_persistent_context(
+                        user_data_dir=profile_dir,
+                        headless=self.settings.browser_headless,
+                        downloads_path=downloads_dir,
+                        accept_downloads=True,
+                        no_viewport=True,
+                    ),
+                    timeout=self.settings.browser_start_timeout_seconds,
+                )
+            except Exception:
+                raise
+            self._context = context
+            self._started = True
+            self._refresh_pages()
+            logger.info(
+                "Started %s persistent browser (%s pages)",
+                self.engine.label,
+                len(self._pages),
+            )
+            return
+
+        from browser_use import BrowserProfile, BrowserSession
+
+        profile_kwargs: dict[str, Any] = dict(
+            headless=self.settings.browser_headless,
+            user_data_dir=str(profile_dir),
+            downloads_path=str(downloads_dir),
+            keep_alive=True,
+            block_ip_addresses=False,
+            highlight_elements=False,
+            enable_default_extensions=False,
+            args=self._launch_args(),
+        )
+        if self.engine.channel:
+            profile_kwargs["channel"] = self.engine.channel
+        else:
+            profile_kwargs["executable_path"] = self.runtime.executable_path
+        profile = BrowserProfile(**profile_kwargs)
+        session = BrowserSession(browser_profile=profile)
+        try:
+            await asyncio.wait_for(session.start(), timeout=self.settings.browser_start_timeout_seconds)
+            self._session = session
+            self._cdp_url = session.cdp_url
+            self._pw_browser = await self.runtime.chromium.connect_over_cdp(self._cdp_url, timeout=30_000)
+        except Exception:
+            with contextlib.suppress(Exception):
+                await session.kill()
+            self._session = None
+            self._pw_browser = None
+            raise
+        self._started = True
+        self._refresh_pages()
+        logger.info("%s persistent browser started (%s pages)", self.engine.label, len(self._pages))
+
+    async def close(self) -> None:
+        self._started = False
+        session, self._session = self._session, None
+        pw_browser, self._pw_browser = self._pw_browser, None
+        context, self._context = self._context, None
+        if session is not None:
+            with contextlib.suppress(Exception):
+                await session.kill()
+        if context is not None:
+            with contextlib.suppress(Exception):
+                await context.close()
+        if pw_browser is not None:
+            with contextlib.suppress(Exception):
+                await pw_browser.close()
+        self._pages.clear()
+        self._page_ids.clear()
+        self._active_page_id = None
+        self._cdp_url = None
+
+    # ------------------------------------------------------------------
+    # Pages
+    # ------------------------------------------------------------------
+    def _refresh_pages(self) -> None:
+        live: list[Any] = []
+        if self._context is not None:
+            contexts = [self._context]
+        elif self._pw_browser is not None:
+            contexts = list(self._pw_browser.contexts)
+        else:
+            contexts = []
+        for context in contexts:
+            for page in context.pages:
+                if not page.is_closed():
+                    live.append(page)
+        live_ids = {id(page) for page in live}
+        for page_id, page in list(self._pages.items()):
+            if id(page) not in live_ids:
+                self._pages.pop(page_id, None)
+                self._page_ids.pop(id(page), None)
+        for page in live:
+            if id(page) not in self._page_ids:
+                self._page_ids[id(page)] = self._next_page_id
+                self._pages[self._next_page_id] = page
+                self._next_page_id += 1
+        if self._active_page_id not in self._pages:
+            self._active_page_id = max(self._pages) if self._pages else None
+
+    def _page_for(self, page_id: int | None) -> tuple[int, Any]:
+        self._refresh_pages()
+        if page_id is not None:
+            page = self._pages.get(page_id)
+            if page is None:
+                raise AppError("page_not_found", f"No open page has id {page_id}.", status_code=404)
+            return page_id, page
+        if self._active_page_id is None:
+            raise AppError("no_open_page", "The browser has no open pages.", status_code=409)
+        page = self._pages.get(self._active_page_id)
+        if page is None:
+            raise AppError("no_open_page", "The browser has no open pages.", status_code=409)
+        return self._active_page_id, page
+
+    async def _safe_title(self, page: Any) -> str:
+        try:
+            return await asyncio.wait_for(page.title(), timeout=3.0)
+        except Exception:
+            return ""
+
+    async def _page_info(self, page_id: int, page: Any) -> PageInfo:
+        return PageInfo(
+            page_id=page_id,
+            url=page.url,
+            title=await self._safe_title(page),
+            active=page_id == self._active_page_id,
+        )
+
+    async def pages(self) -> tuple[int | None, list[PageInfo]]:
+        self._refresh_pages()
+        infos = [await self._page_info(page_id, page) for page_id, page in list(self._pages.items())]
+        return self._active_page_id, infos
+
+    async def active_page(self) -> PageInfo | None:
+        _, infos = await self.pages()
+        return next((info for info in infos if info.active), infos[-1] if infos else None)
+
+    async def focus_page(self, page_id: int) -> PageInfo:
+        self._refresh_pages()
+        page = self._pages.get(page_id)
+        if page is None:
+            raise AppError("page_not_found", f"No open page has id {page_id}.", status_code=404)
+        self._active_page_id = page_id
+        if self.engine.use_browser_use:
+            await self._sync_agent_focus()
+        else:
+            with contextlib.suppress(Exception):
+                await page.bring_to_front()
+        return await self._page_info(page_id, page)
+
+    async def agent_page(self) -> Any:
+        self._refresh_pages()
+        if self._active_page_id is None:
+            raise AppError("no_open_page", "The browser has no open pages.", status_code=409)
+        page = self._pages.get(self._active_page_id)
+        if page is None:
+            raise AppError("no_open_page", "The selected page is no longer open.", status_code=409)
+        return page
+
+    async def page_content(self, page_id: int | None = None, max_chars: int | None = None) -> PageContent:
+        resolved_id, page = self._page_for(page_id)
+        limit = min(max_chars or self.settings.page_text_max_chars, self.settings.page_text_max_chars)
+        try:
+            data = await asyncio.wait_for(
+                page.evaluate(
+                    """(maxLinks) => {
+                        const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+                        const body = document.body;
+                        const text = body ? (body.innerText || '') : (document.documentElement ? (document.documentElement.innerText || '') : '');
+                        const seen = new Set();
+                        const links = [];
+                        for (const a of document.querySelectorAll('a[href]')) {
+                            if (links.length >= maxLinks) break;
+                            const href = a.href;
+                            if (!href || seen.has(href) || !/^https?:/i.test(href)) continue;
+                            seen.add(href);
+                            links.push({
+                                href,
+                                text: clean(a.innerText || a.textContent || a.getAttribute('aria-label') || '').slice(0, 300),
+                            });
+                        }
+                        return {text, links, title: document.title};
+                    }""",
+                    self.settings.page_links_max,
+                ),
+                timeout=self._timeout_ms(None) / 1000,
+            )
+        except Exception as exc:
+            raise self._command_error(exc, "read_page") from None
+        full_text = str(data.get("text") or "")
+        limit = max(1000, int(limit))
+        return PageContent(
+            page_id=resolved_id,
+            url=page.url,
+            title=str(data.get("title") or await self._safe_title(page)),
+            text=full_text[:limit],
+            text_length=len(full_text),
+            truncated=len(full_text) > limit,
+            links=[LinkInfo(**link) for link in data.get("links", [])[: self.settings.page_links_max]],
+        )
+
+    async def take_screenshot(self, page_id: int | None = None, full_page: bool = False) -> tuple[bytes, PageInfo]:
+        resolved_id, page = self._page_for(page_id)
+        timeout = self._timeout_ms(None)
+        if full_page:
+            try:
+                metrics = await page.evaluate(
+                    "() => ({w: document.documentElement ? document.documentElement.scrollWidth : 0, "
+                    "h: document.documentElement ? document.documentElement.scrollHeight : 0})"
+                )
+            except Exception:
+                metrics = {}
+            if int(metrics.get("w") or 0) > 8_000 or int(metrics.get("h") or 0) > 25_000:
+                raise AppError(
+                    "screenshot_too_large",
+                    "The full page is too large to capture safely; use full_page=false.",
+                    status_code=422,
+                )
+        try:
+            image = await page.screenshot(full_page=full_page, type="png", timeout=timeout)
+        except Exception as exc:
+            raise self._command_error(exc, "screenshot") from None
+        if len(image) > 25_000_000:
+            raise AppError("screenshot_too_large", "The screenshot exceeds 25 MB.", status_code=413)
+        return image, await self._page_info(resolved_id, page)
+
+    async def sync_agent_page(self) -> None:
+        if not self.alive:
+            return
+        self._refresh_pages()
+        try:
+            url = await asyncio.wait_for(self._session.get_current_page_url(), timeout=3.0)
+        except Exception:
+            return
+        matches = [page_id for page_id, page in self._pages.items() if page.url == url]
+        if url and matches:
+            self._active_page_id = matches[-1]
+
+    async def _sync_agent_focus(self) -> None:
+        if not self.alive or self._session is None:
+            return
+        try:
+            self._refresh_pages()
+            if self._active_page_id is None or self._active_page_id not in self._pages:
+                return
+            page = self._pages[self._active_page_id]
+            cdp = await page.context.new_cdp_session(page)
+            try:
+                info = await cdp.send("Target.getTargetInfo")
+            finally:
+                with contextlib.suppress(Exception):
+                    await cdp.detach()
+            target_id = (info or {}).get("targetInfo", {}).get("targetId")
+            if target_id:
+                await self._session.get_or_create_cdp_session(target_id=target_id, focus=True)
+        except Exception:
+            logger.debug("could not sync browser-use focus", exc_info=True)
+
+    # ------------------------------------------------------------------
+    # Commands
+    # ------------------------------------------------------------------
+    def _timeout_ms(self, requested: int | None) -> int:
+        default = self.settings.browser_command_timeout_ms
+        maximum = self.settings.max_command_timeout_ms
+        return max(100, min(requested or default, maximum))
+
+    @staticmethod
+    def _clean_error(exc: BaseException) -> str:
+        text = str(exc)
+        return text if len(text) <= 1_500 else text[:1_500] + "…"
+
+    def _command_error(self, exc: BaseException, command: str) -> AppError:
+        try:
+            from playwright.async_api import Error as PlaywrightError
+            from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+        except Exception:  # pragma: no cover
+            return AppError("command_failed", self._clean_error(exc), status_code=422)
+        if isinstance(exc, PlaywrightTimeoutError):
+            return AppError("command_timeout", f"The {command} command timed out.", status_code=504)
+        if isinstance(exc, PlaywrightError):
+            return AppError("command_failed", self._clean_error(exc), status_code=422)
+        return AppError("command_failed", self._clean_error(exc), status_code=422)
+
+    @staticmethod
+    def _validate_navigation_url(url: str) -> None:
+        try:
+            parsed = urlsplit(url)
+        except ValueError as exc:
+            raise AppError("url_blocked", f"Invalid URL: {exc}", status_code=403) from None
+        if parsed.scheme not in {"http", "https"}:
+            raise AppError("url_blocked", "Only http:// and https:// URLs are allowed.", status_code=403)
+        if not parsed.hostname:
+            raise AppError("url_blocked", "The URL has no hostname.", status_code=403)
+        if parsed.username or parsed.password:
+            raise AppError("url_blocked", "URLs with embedded credentials are not allowed.", status_code=403)
+
+    async def execute(self, command: BrowserCommand) -> BrowserOutcome:
+        if not self.alive:
+            raise AppError("browser_not_running", "The browser is not running.", status_code=409)
+        try:
+            async with asyncio.timeout(max(5.0, self._timeout_ms(getattr(command, "timeout_ms", None)) / 1000 + 15.0)):
+                outcome = await self._execute(command)
+            await self._sync_agent_focus()
+            return outcome
+        except AppError:
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            raise self._command_error(exc, command.command) from None
+
+    async def _execute(self, command: BrowserCommand) -> BrowserOutcome:
+        timeout = self._timeout_ms(getattr(command, "timeout_ms", None))
+
+        if isinstance(command, WaitCommand):
+            await asyncio.sleep(command.ms / 1000)
+            return BrowserOutcome(result={"waited_ms": command.ms}, page=await self.active_page())
+
+        if isinstance(command, NewTabCommand):
+            if self._context is not None:
+                context = self._context
+            elif self._pw_browser is not None:
+                context = self._pw_browser.contexts[0]
+            else:
+                raise AppError("browser_not_running", "The browser is not running.", status_code=409)
+            if command.url:
+                self._validate_navigation_url(command.url)
+            page = await context.new_page()
+            self._refresh_pages()
+            page_id = self._page_ids.get(id(page))
+            if page_id is None:
+                self._refresh_pages()
+                page_id = self._page_ids.get(id(page))
+            if page_id is None:
+                raise AppError("page_not_found", "The new tab could not be registered.", status_code=500)
+            self._active_page_id = page_id
+            if command.url:
+                await page.goto(command.url, wait_until=command.wait_until, timeout=timeout)
+            return BrowserOutcome(result={"created": True, "url": page.url}, page=await self._page_info(page_id, page))
+
+        if isinstance(command, SwitchTabCommand):
+            self._refresh_pages()
+            page = self._pages.get(command.page_id)
+            if page is None:
+                raise AppError("page_not_found", f"No open page has id {command.page_id}.", status_code=404)
+            self._active_page_id = command.page_id
+            return BrowserOutcome(page=await self._page_info(command.page_id, page))
+
+        if isinstance(command, CloseTabCommand):
+            page_id, page = self._page_for(command.page_id)
+            await page.close(run_before_unload=False)
+            self._refresh_pages()
+            return BrowserOutcome(result={"closed_page_id": page_id}, page=await self.active_page())
+
+        if isinstance(command, ScreenshotCommand):
+            image, page_info = await self.take_screenshot(command.page_id, command.full_page)
+            return BrowserOutcome(
+                result={"full_page": command.full_page, "content_type": "image/png"},
+                page=page_info,
+                screenshot=image,
+            )
+
+        if isinstance(command, ReadPageCommand):
+            content = await self.page_content(command.page_id, command.max_chars)
+            _, infos = await self.pages()
+            current = next((info for info in infos if info.page_id == content.page_id), None)
+            return BrowserOutcome(result=content.model_dump(mode="json"), page=current)
+
+        page_id, page = self._page_for(command.page_id)
+
+        if isinstance(command, GotoCommand):
+            self._validate_navigation_url(command.url)
+            await page.goto(command.url, wait_until=command.wait_until, timeout=timeout)
+        elif isinstance(command, GoBackCommand):
+            await page.go_back(wait_until=command.wait_until, timeout=timeout)
+        elif isinstance(command, GoForwardCommand):
+            await page.go_forward(wait_until=command.wait_until, timeout=timeout)
+        elif isinstance(command, ReloadCommand):
+            await page.reload(wait_until=command.wait_until, timeout=timeout)
+        elif isinstance(command, ClickCommand):
+            await page.locator(command.selector).click(
+                button=command.button, click_count=command.click_count, timeout=timeout
+            )
+        elif isinstance(command, FillCommand):
+            await page.locator(command.selector).fill(command.value, timeout=timeout)
+        elif isinstance(command, TypeCommand):
+            await page.locator(command.selector).press_sequentially(
+                command.text, delay=command.delay_ms, timeout=timeout
+            )
+        elif isinstance(command, PressCommand):
+            if command.selector:
+                await page.locator(command.selector).press(command.key, timeout=timeout)
+            else:
+                await page.keyboard.press(command.key)
+        elif isinstance(command, HoverCommand):
+            await page.locator(command.selector).hover(timeout=timeout)
+        elif isinstance(command, SelectOptionCommand):
+            await page.locator(command.selector).select_option(command.values, timeout=timeout)
+        elif isinstance(command, CheckCommand):
+            await page.locator(command.selector).check(timeout=timeout)
+        elif isinstance(command, UncheckCommand):
+            await page.locator(command.selector).uncheck(timeout=timeout)
+        elif isinstance(command, WaitForCommand):
+            await page.locator(command.selector).wait_for(state=command.state, timeout=timeout)
+        else:  # pragma: no cover
+            raise AppError("unknown_command", f"Unsupported command {command.command!r}.", status_code=400)
+
+        self._refresh_pages()
+        current_page = self._pages.get(page_id, page)
+        return BrowserOutcome(result={"url": current_page.url}, page=await self._page_info(page_id, current_page))
+
+
+class BrowserService:
+    """Serialises access to the one persistent browser shared by commands and agent tasks."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.runtime = PlaywrightRuntime(settings)
+        self._browser: PersistentBrowser | None = None
+        self._engine = get_engine(read_selected_engine(settings))
+        self._lock = asyncio.Lock()
+        self.active_agent_task_id: str | None = None
+        self._running = False
+
+    @property
+    def busy(self) -> bool:
+        return self.active_agent_task_id is not None or self._lock.locked()
+
+    @property
+    def engine(self) -> BrowserEngine:
+        return self._engine
+
+    def engine_list(self) -> list[dict[str, Any]]:
+        return [engine_info(engine, self.runtime) for engine in SUPPORTED_ENGINES.values()]
+
+    async def start(self) -> None:
+        await self.runtime.start()
+        if not engine_available(self._engine, self.runtime):
+            fallback = get_engine("chromium")
+            if engine_available(fallback, self.runtime):
+                self._engine = fallback
+                with contextlib.suppress(OSError):
+                    write_selected_engine(self.settings, fallback.id)
+        self._running = True
+
+    async def stop(self) -> None:
+        self._running = False
+        async with self._lock:
+            await self._close_browser_locked()
+        await self.runtime.stop()
+
+    async def _close_browser_locked(self) -> None:
+        browser, self._browser = self._browser, None
+        if browser is not None:
+            with contextlib.suppress(Exception):
+                await browser.close()
+
+    async def _ensure_browser_locked(self) -> PersistentBrowser:
+        browser = self._browser
+        if browser is not None and browser.alive:
+            return browser
+        if browser is not None:
+            await self._close_browser_locked()
+        browser = PersistentBrowser(self.settings, self.runtime, self._engine)
+        try:
+            await browser.start()
+        except Exception:
+            with contextlib.suppress(Exception):
+                await browser.close()
+            raise
+        self._browser = browser
+        return browser
+
+    def _require_unlocked(self) -> None:
+        if self.active_agent_task_id is not None or self._lock.locked():
+            raise conflict(
+                "task_busy",
+                "The browser is running an agent task or another operation. Stop it or retry shortly.",
+                details={"agent_task_id": self.active_agent_task_id},
+            )
+
+    async def start_browser(self) -> None:
+        if self.active_agent_task_id is not None or self._lock.locked():
+            raise conflict("task_busy", "The browser is already in use. Retry shortly.")
+        await self._lock.acquire()
+        try:
+            try:
+                await self._ensure_browser_locked()
+            except Exception as exc:
+                raise AppError(
+                    "browser_start_failed",
+                    f"The browser could not be started: {self._safe_error(exc)}",
+                    status_code=502,
+                ) from None
+        finally:
+            self._lock.release()
+
+    @asynccontextmanager
+    async def agent_lease(self, task_id: str):
+        await self._lock.acquire()
+        self.active_agent_task_id = task_id
+        try:
+            try:
+                browser = await self._ensure_browser_locked()
+            except Exception as exc:
+                raise AppError(
+                    "browser_start_failed",
+                    f"The browser could not be started: {self._safe_error(exc)}",
+                    status_code=502,
+                ) from None
+            yield browser
+        finally:
+            self.active_agent_task_id = None
+            self._lock.release()
+
+    async def status(self) -> dict[str, Any]:
+        browser = self._browser
+        running = bool(browser is not None and browser.alive)
+        busy = self.busy
+        engine = {"engine": self._engine.id, "engines": self.engine_list()}
+        if not running or browser is None:
+            return {
+                "browser_running": running,
+                "browser_busy": busy,
+                "active_page_id": None,
+                "pages": [],
+                **engine,
+            }
+        if busy:
+            active = None
+            pages: list[PageInfo] = []
+            try:
+                active, pages = await browser.pages()
+            except Exception:
+                pass
+            return {
+                "browser_running": True,
+                "browser_busy": True,
+                "active_page_id": active,
+                "pages": pages,
+                **engine,
+            }
+        await self._lock.acquire()
+        try:
+            active, pages = await browser.pages()
+            return {
+                "browser_running": True,
+                "browser_busy": False,
+                "active_page_id": active,
+                "pages": pages,
+                **engine,
+            }
+        finally:
+            self._lock.release()
+
+    async def change_engine(self, engine_id: str) -> None:
+        try:
+            new_engine = get_engine(engine_id)
+        except ValueError as exc:
+            raise AppError("invalid_browser", str(exc), status_code=422) from None
+        if not engine_available(new_engine, self.runtime):
+            raise AppError(
+                "browser_unavailable",
+                f"{new_engine.label} is not installed on this deployment.",
+                status_code=409,
+            )
+        if self.active_agent_task_id is not None or self._lock.locked():
+            raise conflict("task_busy", "The browser is in use. Switch browsers after the current task finishes.")
+
+        await self._lock.acquire()
+        previous = self._engine
+        was_running = self._browser is not None and self._browser.alive
+        try:
+            if self._browser is not None:
+                await self._close_browser_locked()
+            self._engine = new_engine
+            write_selected_engine(self.settings, engine_id)
+            if was_running:
+                try:
+                    await self._ensure_browser_locked()
+                except Exception as exc:
+                    self._engine = previous
+                    write_selected_engine(self.settings, previous.id)
+                    with contextlib.suppress(Exception):
+                        await self._ensure_browser_locked()
+                    raise AppError(
+                        "browser_start_failed",
+                        f"{new_engine.label} could not be started: {self._safe_error(exc)}",
+                        status_code=502,
+                    ) from None
+        finally:
+            self._lock.release()
+
+    async def _locked_browser(self, *, require_running: bool = False) -> PersistentBrowser:
+        self._require_unlocked()
+        await self._lock.acquire()
+        try:
+            if require_running:
+                browser = self._browser
+                if browser is None or not browser.alive:
+                    raise AppError(
+                        "browser_not_running",
+                        "The browser is not running. Use POST /v1/browser/start or a browser command to start it.",
+                        status_code=409,
+                    )
+                return browser
+            try:
+                return await self._ensure_browser_locked()
+            except Exception as exc:
+                raise AppError(
+                    "browser_start_failed",
+                    f"The browser could not be started: {self._safe_error(exc)}",
+                    status_code=502,
+                ) from None
+        except Exception:
+            self._lock.release()
+            raise
+
+    async def _release(self) -> None:
+        self._lock.release()
+
+    async def run_command(self, command: BrowserCommand) -> BrowserOutcome:
+        self._require_unlocked()
+        await self._lock.acquire()
+        try:
+            browser = await self._ensure_browser_locked()
+            outcome = await browser.execute(command)
+            if outcome.screenshot is not None:
+                screenshot_id = "shot_" + secrets.token_urlsafe(12)
+                folder = self.settings.data_dir / "browser-screenshots"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"{screenshot_id}.png"
+                await asyncio.to_thread(path.write_bytes, outcome.screenshot)
+                outcome.result["screenshot_id"] = screenshot_id
+                outcome.result["screenshot_url"] = f"/v1/browser/screenshots/{screenshot_id}"
+            return outcome
+        except AppError:
+            raise
+        except Exception as exc:
+            raise AppError(
+                "browser_start_failed" if not self._browser else "command_failed",
+                self._safe_error(exc),
+                status_code=502 if not self._browser else 422,
+            ) from None
+        finally:
+            self._lock.release()
+
+    async def pages(self) -> tuple[int | None, list[PageInfo]]:
+        browser = await self._locked_browser(require_running=True)
+        try:
+            return await browser.pages()
+        finally:
+            await self._release()
+
+    async def page_content(self, page_id: int | None, max_chars: int | None) -> PageContent:
+        browser = await self._locked_browser(require_running=True)
+        try:
+            return await browser.page_content(page_id, max_chars)
+        finally:
+            await self._release()
+
+    async def screenshot(self, page_id: int | None, full_page: bool) -> tuple[bytes, PageInfo]:
+        browser = await self._locked_browser(require_running=True)
+        try:
+            return await browser.take_screenshot(page_id, full_page)
+        finally:
+            await self._release()
+
+    def screenshot_path(self, screenshot_id: str) -> Path:
+        if not _SCREENSHOT_ID_RE.fullmatch(screenshot_id):
+            raise not_found("Screenshot")
+        path = self.settings.data_dir / "browser-screenshots" / f"{screenshot_id}.png"
+        if not path.is_file():
+            raise not_found("Screenshot")
+        return path
+
+    def _safe_error(self, exc: BaseException) -> str:
+        text = str(exc) or type(exc).__name__
+        for secret in (
+            self.settings.api_token.get_secret_value(),
+            self.settings.ai_api_key.get_secret_value(),
+        ):
+            if secret and len(secret) >= 6:
+                text = text.replace(secret, "[redacted]")
+        return text if len(text) <= 2_000 else text[:2_000] + "…"

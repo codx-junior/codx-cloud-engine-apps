@@ -62,6 +62,7 @@ the built-in apps already use these folders as their persistent locations. See
 | `uptime-kuma` | Monitoring | Uptime Kuma with SQLite data |
 | `code-server` | Dev | VS Code in the browser with a generated password |
 | `jupyter` | AI | JupyterLab with a generated token |
+| `playwright-desktop` | Dev | Debian KDE desktop with Playwright, browser automation, an AI agent and isolated generated tests |
 | `static-website` | Website | nginx serving `/var/www/html` |
 | `nodejs-website` | Website | Node.js 24 app behind nginx |
 | `python-website` | Website | Flask + Gunicorn on port 80 |
