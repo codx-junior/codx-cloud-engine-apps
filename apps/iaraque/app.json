@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "iaraque",
+  "version": "1.1.0",
+  "name": "Iaraque",
+  "category": "Website",
+  "description": "Iaraque: información, derechos y colaboración para que la IA trabaje a favor de las personas. Node.js 24, nginx and local SQLite data.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 1,
+    "memory": 2,
+    "disk": 20
+  },
+  "website": "https://iaraque.codx-junior.ai",
+  "documentation": "https://github.com/codx-junior/codx-junior-iaraque",
+  "tags": [
+    "website",
+    "nodejs",
+    "ai",
+    "blog"
+  ],
+  "folders": [
+    {
+      "id": "data",
+      "path": "/var/lib/iaraque/data",
+      "description": "Iaraque SQLite database, configuration and uploaded content."
+    }
+  ],
+  "install": "install.sh",
+  "migrations": []
+}

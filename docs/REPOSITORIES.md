@@ -50,7 +50,9 @@ The `apps` table is the runtime catalog. A sync:
   repository app (this upgrades pre-repository catalogs without changing
   content);
 - preserves local edits and reports them as skipped unless `force` is used;
-- never resurrects a soft-deleted app row.
+- never resurrects a soft-deleted app row;
+- lets a repository adopt an app whose previous source has been removed, with
+  `force` when its definition changed.
 
 Each app row records its repository source, path in the repository, semantic
 version, migrations and a content hash. The hash is what distinguishes a

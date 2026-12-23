@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "id": "vite-python-website",
+  "version": "1.3.0",
+  "name": "Website (Vite + Python)",
+  "category": "Website",
+  "description": "Legacy app id for the CODx Junior Website Builder: a Vite frontend and FastAPI API running natively as systemd services behind nginx, with mapped client, API and runtime-log folders.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 2,
+    "memory": 4,
+    "disk": 40
+  },
+  "website": "https://vite.dev",
+  "documentation": "https://fastapi.tiangolo.com",
+  "tags": [
+    "website",
+    "vite",
+    "python",
+    "development",
+    "systemd",
+    "legacy"
+  ],
+  "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/vite.svg",
+  "folders": [
+    {
+      "id": "client",
+      "path": "/opt/cj-website/client",
+      "description": "Vite frontend source: index.html, src and public assets."
+    },
+    {
+      "id": "api",
+      "path": "/opt/cj-website/api",
+      "description": "Python API source: FastAPI application and local modules."
+    },
+    {
+      "id": "logs",
+      "path": "/opt/cj-website/logs",
+      "description": "Runtime logs from the browser, API, Vite, Uvicorn and nginx."
+    }
+  ],
+  "install": "install.sh",
+  "migrations": []
+}

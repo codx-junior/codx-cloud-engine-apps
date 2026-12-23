@@ -67,12 +67,14 @@ the built-in apps already use these folders as their persistent locations. See
 | `static-website` | Website | nginx serving `/var/www/html` |
 | `nodejs-website` | Website | Node.js 24 app behind nginx |
 | `python-website` | Website | Flask + Gunicorn on port 80 |
+| `vite-python-website` | Website | Legacy id for the native Vite + FastAPI website builder |
 | `codx-junior-website-builder` | Website | Vite dev server and FastAPI behind nginx, with mapped client, API and runtime-log folders |
 | `docker` | Containers | Docker Engine only |
 | `postgresql` | Database | PostgreSQL with generated password and an `app` database |
 | `redis` | Database | Redis with generated `requirepass` on loopback |
 | `online-store` | E-commerce | WooCommerce store on WordPress, nginx, PHP-FPM and MariaDB |
 | `photo-gallery` | Photos | Lychee photo gallery with albums, sharing and a generated admin account |
+| `iaraque` | Website | Iaraque Node.js 24 site with nginx and local SQLite data |
 | `photo-editor` | Photos | AI-planned deterministic photo editor with face-shadow lift, makeup, targeted jawline refinement and 4:5 Instagram export |
 | `appointments` | Scheduling | Easy!Appointments booking site with MySQL |
 | `crm` | CRM | EspoCRM for leads, contacts, companies and pipeline |
