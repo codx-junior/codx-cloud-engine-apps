@@ -66,7 +66,7 @@ the built-in apps already use these folders as their persistent locations. See
 | `static-website` | Website | nginx serving `/var/www/html` |
 | `nodejs-website` | Website | Node.js 24 app behind nginx |
 | `python-website` | Website | Flask + Gunicorn on port 80 |
-| `vite-python-website` | Website | Vite dev server and FastAPI behind nginx, with mapped client and API source folders |
+| `codx-junior-website-builder` | Website | Vite dev server and FastAPI behind nginx, with mapped client, API and runtime-log folders |
 | `docker` | Containers | Docker Engine only |
 | `postgresql` | Database | PostgreSQL with generated password and an `app` database |
 | `redis` | Database | Redis with generated `requirepass` on loopback |

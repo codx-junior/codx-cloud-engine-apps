@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "id": "vite-python-website",
-  "version": "1.0.0",
-  "name": "Website (Vite + Python)",
+  "id": "codx-junior-website-builder",
+  "version": "1.1.0",
+  "name": "CODx Junior Website Builder",
   "category": "Website",
-  "description": "Development website with a Vite frontend and Python API, served from mounted source folders.",
+  "description": "Development website builder with a Vite frontend and Python API, served from mounted source folders with runtime logs.",
   "image": "ubuntu-24.04",
   "port": 80,
   "defaults": {
@@ -32,6 +32,11 @@
       "id": "api",
       "path": "/opt/cj-website/api",
       "description": "Python API source: FastAPI application and local modules."
+    },
+    {
+      "id": "logs",
+      "path": "/opt/cj-website/logs",
+      "description": "Runtime logs from the browser, API, Vite, Uvicorn and nginx."
     }
   ],
   "install": "install.sh",
