@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "id": "ticket-worker",
+  "version": "1.0.0",
+  "name": "Ticket worker",
+  "category": "AI",
+  "description": "Runs the customer's codx-junior task tickets on their own server with DeepSeek Harness. The platform API and the worker talk through a lease queue and a ticket-scoped MCP; it is not a customer-facing app. Consumes one app slot and requires the Advanced or White label plan. Runs the prebuilt ticket-worker container image on port 80 behind the edge.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 2,
+    "memory": 4,
+    "disk": 60
+  },
+  "website": "https://www.codx-junior.ai",
+  "tags": [
+    "tickets",
+    "agents",
+    "internal"
+  ],
+  "env": {
+    "TICKET_WORKER_TOKEN": {
+      "description": "Secret the worker uses to pull jobs from the platform (required).",
+      "required": true,
+      "secret": true
+    },
+    "TICKET_WORKER_URL": {
+      "description": "Platform API base URL the worker polls for leases (required).",
+      "required": true
+    },
+    "TICKET_WORKER_IMAGE": {
+      "description": "Prebuilt ticket-worker container image.",
+      "default": "ghcr.io/codx-junior/ticket-worker:latest"
+    },
+    "CODX_JUNIOR_AI_URL": {
+      "description": "codx-junior AI API base URL (platform gateway)."
+    },
+    "CODX_JUNIOR_AI_KEY": {
+      "description": "API key for the AI endpoint (the customer's wallet).",
+      "secret": true
+    },
+    "CODX_JUNIOR_AI_MODEL": {
+      "description": "Chat model id used by DeepSeek Harness."
+    }
+  },
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "workspace",
+      "path": "/var/lib/ticket-worker/workspace",
+      "description": "Repositories and files the ticket worker works on."
+    }
+  ]
+}
