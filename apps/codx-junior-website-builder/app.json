@@ -1,10 +1,10 @@
 {
   "format": 1,
   "id": "codx-junior-website-builder",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "name": "CODx Junior Website Builder",
   "category": "Website",
-  "description": "Development website builder with a Vite frontend and Python API, served from mounted source folders with runtime logs.",
+  "description": "Development website builder with a Vite frontend and Python API running natively as systemd services, served from mounted source folders with runtime logs.",
   "image": "ubuntu-24.04",
   "port": 80,
   "defaults": {
@@ -18,8 +18,8 @@
     "website",
     "vite",
     "python",
-    "docker",
-    "development"
+    "development",
+    "systemd"
   ],
   "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/vite.svg",
   "folders": [

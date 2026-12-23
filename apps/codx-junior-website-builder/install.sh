@@ -1,39 +1,33 @@
-# CODx Junior Website Builder: a Vite development server and a FastAPI/Uvicorn
-# API behind an nginx ingress, on one private Docker network. Only the ingress
-# publishes port 80. The two source folders are read-only in the containers;
-# runtime dependencies and the generated launchers live in the app stack.
+# CODx Junior Website Builder: nginx, a Vite development server and a
+# FastAPI/Uvicorn API running natively as systemd services on one guest.
+# The two source folders stay read-only; runtime dependencies and generated
+# launchers live under /opt/cj-website.
 
 apt-get update
-apt-get install -y docker.io curl ca-certificates
-if ! docker compose version >/dev/null 2>&1; then
-  apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin || true
-fi
-if ! docker compose version >/dev/null 2>&1; then
-  apt-get install -y docker-compose || true
-fi
-systemctl enable --now docker
-for _ in $(seq 1 60); do
-  if docker info >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-docker info >/dev/null 2>&1
+apt-get install -y nginx python3-venv python3-pip curl ca-certificates
 
-if docker compose version >/dev/null 2>&1; then
-  COMPOSE=(docker compose)
-elif command -v docker-compose >/dev/null 2>&1; then
-  COMPOSE=(docker-compose)
-else
-  echo "Docker Compose is not available" >&2
-  exit 1
-fi
-COMPOSE_LINE="${COMPOSE[*]}"
+# The packaged nginx unit must not compete for guest port 80. The generated
+# cj-website-ingress service runs nginx with the app configuration instead.
+systemctl disable --now nginx >/dev/null 2>&1 || true
+systemctl mask nginx >/dev/null 2>&1 || true
 
 ROOT=/opt/cj-website
 CLIENT=$ROOT/client
 API=$ROOT/api
 LOGS=$ROOT/logs
 STACK=$ROOT/stack
-mkdir -p "$CLIENT" "$API" "$LOGS" "$STACK"
+NODE_VERSION=22.14.0
+NODE_ARCH=x64
+if [ "$(uname -m)" = "aarch64" ]; then NODE_ARCH=arm64; fi
+NODE_DIR="$ROOT/runtime/node-v$NODE_VERSION-linux-$NODE_ARCH"
+mkdir -p "$CLIENT" "$API" "$LOGS" "$STACK" "$ROOT/runtime"
+
+if [ ! -x "$NODE_DIR/bin/node" ]; then
+  echo "Installing Node.js $NODE_VERSION ($NODE_ARCH)"
+  curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$NODE_ARCH.tar.gz" \
+    | tar -xz -C "$ROOT/runtime"
+fi
+export PATH="$NODE_DIR/bin:$PATH"
 
 # Seed the built-in Hello World site when the mapped folder has no site yet.
 # Check for the entry files instead of an empty directory: an empty mounted
@@ -89,8 +83,8 @@ def hello() -> dict[str, str]:
 PY
 fi
 
-# Runtime dependencies are owned by the app images and stay outside the mapped
-# source folders: /opt/cj-website/node_modules and /opt/cj-website/venv.
+# Runtime dependencies stay outside the mapped source folders:
+# /opt/cj-website/stack/node_modules, /opt/cj-website/runtime and /opt/cj-website/venv.
 cat > "$STACK/package.json" <<'JSON'
 {
   "name": "cj-website-client",
@@ -427,7 +421,7 @@ cat > "$STACK/vite.config.mjs" <<'JS'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
-import { appendRuntimeJson } from './stack/runtime-logs.mjs'
+import { appendRuntimeJson } from './runtime-logs.mjs'
 
 const host = process.env.CJ_HOSTNAME || 'localhost'
 const protocol = process.env.CJ_WEBSITE_HMR_PROTOCOL || 'wss'
@@ -438,7 +432,7 @@ const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/
 
 let reporterSource = '/* reporter unavailable */'
 try {
-  reporterSource = fs.readFileSync(fileURLToPath(new URL('./stack/reporter.js', import.meta.url)), 'utf8')
+  reporterSource = fs.readFileSync(fileURLToPath(new URL('./reporter.js', import.meta.url)), 'utf8')
 } catch {
   // The site still works without the reporter.
 }
@@ -634,7 +628,7 @@ export default defineConfig({
       strict: true,
       allow: [
         '/opt/cj-website/client',
-        '/opt/cj-website/node_modules',
+        '/opt/cj-website/stack/node_modules',
         '/opt/cj-website/vite-cache',
       ],
     },
@@ -997,7 +991,22 @@ child.on('exit', (code, signal) => {
 })
 JS
 
-cat > "$STACK/nginx.conf" <<'NGINX'
+cat > "$STACK/nginx.conf.template" <<'NGINX'
+worker_processes auto;
+pid /run/cj-website-nginx.pid;
+error_log __CJ_ERROR_LOG__ warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    sendfile on;
+    keepalive_timeout 65;
+    access_log off;
+
 map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
@@ -1014,12 +1023,11 @@ server {
     server_name _;
 
     access_log off;
-    error_log __CJ_ERROR_LOG__ warn;
     client_max_body_size 25m;
 
     # Same-origin API: the browser calls /api/... and no CORS is needed.
     location /api/ {
-        proxy_pass http://api:8000;
+        proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -1033,7 +1041,7 @@ server {
 
     # Vite development server, including its HMR WebSocket.
     location / {
-        proxy_pass http://client:5173;
+        proxy_pass http://127.0.0.1:5173;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -1045,15 +1053,19 @@ server {
         proxy_buffering off;
     }
 }
+}
 NGINX
 
 cat > "$STACK/nginx-start.sh" <<'SH'
 #!/bin/sh
 set -eu
 
+STACK=/opt/cj-website/stack
 LOG_DIR=/opt/cj-website/logs
 LOG="$LOG_DIR/nginx.log"
 MAX_BYTES=524288
+NGINX=/usr/sbin/nginx
+CONFIG="$STACK/nginx.conf"
 
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 if touch "$LOG" 2>/dev/null; then
@@ -1069,7 +1081,7 @@ if touch "$LOG" 2>/dev/null; then
         [ -f "$LOG.1" ] && mv -f "$LOG.1" "$LOG.2" 2>/dev/null || true
         mv -f "$LOG" "$LOG.1" 2>/dev/null || true
         : > "$LOG" 2>/dev/null || true
-        nginx -s reopen >/dev/null 2>&1 || true
+        "$NGINX" -c "$CONFIG" -s reopen >/dev/null 2>&1 || true
       fi
     done
   ) &
@@ -1077,119 +1089,32 @@ else
   ERROR_LOG=/dev/stderr
 fi
 
-sed "s|__CJ_ERROR_LOG__|$ERROR_LOG|g" /opt/cj-website/nginx.conf.template > /etc/nginx/conf.d/default.conf
-exec "$@"
+sed "s|__CJ_ERROR_LOG__|$ERROR_LOG|g" "$STACK/nginx.conf.template" > "$CONFIG"
+exec "$NGINX" -c "$CONFIG" -g 'daemon off;'
 SH
+chmod 755 "$STACK/nginx-start.sh"
 
-cat > "$STACK/Dockerfile.ingress" <<'DOCKER'
-FROM nginx:1.27-alpine
-COPY nginx.conf /opt/cj-website/nginx.conf.template
-COPY nginx-start.sh /opt/cj-website/nginx-start.sh
-RUN chmod +x /opt/cj-website/nginx-start.sh
-ENTRYPOINT ["/opt/cj-website/nginx-start.sh"]
-CMD ["nginx", "-g", "daemon off;"]
-DOCKER
+echo "Installing Vite dependencies"
+(
+  cd "$STACK"
+  PATH="$NODE_DIR/bin:$PATH" "$NODE_DIR/bin/npm" install --no-audit --no-fund
+)
 
-cat > "$STACK/Dockerfile.client" <<'DOCKER'
-FROM node:22-bookworm-slim
-ENV NODE_ENV=development
-WORKDIR /opt/cj-website
-COPY package.json vite.config.mjs ./
-COPY runtime-logs.mjs reporter.js client-supervisor.mjs ./stack/
-RUN npm install --no-audit --no-fund
-EXPOSE 5173
-CMD ["node", "/opt/cj-website/stack/client-supervisor.mjs", "/opt/cj-website/node_modules/.bin/vite", "--config", "/opt/cj-website/vite.config.mjs"]
-DOCKER
-
-cat > "$STACK/Dockerfile.api" <<'DOCKER'
-FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-WORKDIR /opt/cj-website
-COPY requirements.txt ./
-RUN python3 -m venv /opt/cj-website/venv \
- && /opt/cj-website/venv/bin/pip install --no-cache-dir -r requirements.txt
-COPY runtime_logs.py api_server.py api_supervisor.py ./stack/
-EXPOSE 8000
-CMD ["python3", "/opt/cj-website/stack/api_supervisor.py"]
-DOCKER
-
-cat > "$STACK/compose.yaml" <<'COMPOSE'
-name: cj-website
-
-services:
-  ingress:
-    build:
-      context: .
-      dockerfile: Dockerfile.ingress
-    image: cj-website-ingress:latest
-    container_name: cj-website-ingress
-    restart: unless-stopped
-    depends_on:
-      client:
-        condition: service_started
-      api:
-        condition: service_started
-    ports:
-      - "80:80"
-    volumes:
-      - /opt/cj-website/logs:/opt/cj-website/logs
-    networks:
-      - website
-
-  client:
-    build:
-      context: .
-      dockerfile: Dockerfile.client
-    image: cj-website-client:latest
-    container_name: cj-website-client
-    restart: unless-stopped
-    environment:
-      CJ_HOSTNAME: ${CJ_HOSTNAME:-localhost}
-      CJ_WEBSITE_HMR_PROTOCOL: ${CJ_WEBSITE_HMR_PROTOCOL:-wss}
-      CJ_WEBSITE_HMR_PORT: ${CJ_WEBSITE_HMR_PORT:-443}
-    volumes:
-      - /opt/cj-website/client:/opt/cj-website/client:ro
-      - /opt/cj-website/logs:/opt/cj-website/logs
-    networks:
-      - website
-
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
-    image: cj-website-api:latest
-    container_name: cj-website-api
-    restart: unless-stopped
-    environment:
-      CJ_HOSTNAME: ${CJ_HOSTNAME:-localhost}
-      PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONUNBUFFERED: "1"
-      WATCHFILES_FORCE_POLLING: "true"
-    volumes:
-      - /opt/cj-website/api:/opt/cj-website/api:ro
-      - /opt/cj-website/logs:/opt/cj-website/logs
-    networks:
-      - website
-
-networks:
-  website:
-    name: cj-website
-COMPOSE
+echo "Installing Python API dependencies"
+python3 -m venv "$ROOT/venv"
+"$ROOT/venv/bin/pip" install --no-cache-dir -r "$STACK/requirements.txt"
 
 printf 'CJ_HOSTNAME=%s\nCJ_WEBSITE_HMR_PROTOCOL=wss\nCJ_WEBSITE_HMR_PORT=443\n' "$CJ_HOSTNAME" > "$STACK/.env"
 
-cat > "$STACK/start.sh" <<START
+cat > "$STACK/start.sh" <<'START'
 #!/bin/bash
 set -euo pipefail
-cd "$STACK"
-exec $COMPOSE_LINE up -d --remove-orphans
+systemctl start cj-website-client cj-website-api cj-website-ingress
 START
-cat > "$STACK/stop.sh" <<STOP
+cat > "$STACK/stop.sh" <<'STOP'
 #!/bin/bash
 set -euo pipefail
-cd "$STACK"
-exec $COMPOSE_LINE down
+systemctl stop cj-website-ingress cj-website-client cj-website-api
 STOP
 chmod 755 "$STACK/start.sh" "$STACK/stop.sh"
 
@@ -1247,30 +1172,74 @@ echo "OK: website, API and Vite HMR are reachable through $BASE"
 SMOKE
 chmod 755 "$STACK/smoke-test.sh"
 
-docker info >/dev/null 2>&1
-"${COMPOSE[@]}" -f "$STACK/compose.yaml" build
-"${COMPOSE[@]}" -f "$STACK/compose.yaml" up -d --remove-orphans
+systemctl disable --now cj-website.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/cj-website.service
 
-cat > /etc/systemd/system/cj-website.service <<UNIT
+cat > /etc/systemd/system/cj-website-client.service <<UNIT
 [Unit]
-Description=CODx Junior Website Builder
-After=network-online.target docker.service cj-shares.service
-Wants=network-online.target docker.service cj-shares.service
-Requires=docker.service
+Description=CODx Junior Website Builder - Vite client
+After=network-online.target cj-shares.service
+Wants=network-online.target cj-shares.service
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+Type=simple
 WorkingDirectory=$STACK
-ExecStart=$STACK/start.sh
-ExecStop=$STACK/stop.sh
-TimeoutStartSec=0
+Environment=CJ_HOSTNAME=$CJ_HOSTNAME
+Environment=CJ_WEBSITE_HMR_PROTOCOL=wss
+Environment=CJ_WEBSITE_HMR_PORT=443
+Environment=NODE_ENV=development
+Environment=PATH=$NODE_DIR/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=$NODE_DIR/bin/node $STACK/client-supervisor.mjs $STACK/node_modules/.bin/vite --config $STACK/vite.config.mjs
+Restart=always
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+cat > /etc/systemd/system/cj-website-api.service <<UNIT
+[Unit]
+Description=CODx Junior Website Builder - FastAPI/Uvicorn
+After=network-online.target cj-shares.service
+Wants=network-online.target cj-shares.service
+
+[Service]
+Type=simple
+WorkingDirectory=$STACK
+Environment=CJ_HOSTNAME=$CJ_HOSTNAME
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=WATCHFILES_FORCE_POLLING=true
+Environment=CJ_WEBSITE_LOG_DIR=$LOGS
+ExecStart=/usr/bin/python3 $STACK/api_supervisor.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/systemd/system/cj-website-ingress.service <<UNIT
+[Unit]
+Description=CODx Junior Website Builder - nginx ingress
+After=network-online.target cj-shares.service cj-website-client.service cj-website-api.service
+Wants=network-online.target cj-shares.service cj-website-client.service cj-website-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=$STACK
+Environment=CJ_HOSTNAME=$CJ_HOSTNAME
+ExecStart=$STACK/nginx-start.sh
+Restart=always
+RestartSec=2
+KillSignal=SIGQUIT
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 systemctl daemon-reload
-systemctl enable --now cj-website.service
+systemctl enable --now cj-website-client.service cj-website-api.service cj-website-ingress.service
 
 # Wait for Vite behind nginx, then prove the HMR WebSocket upgrade works through
 # the ingress and, when the public hostname is already live, through the edge.
@@ -1284,7 +1253,8 @@ for _ in $(seq 1 60); do
 done
 if [ "$ready" != 1 ]; then
   echo "Vite did not answer behind the nginx ingress" >&2
-  "${COMPOSE[@]}" -f "$STACK/compose.yaml" ps || true
+  systemctl --no-pager --full status cj-website-client.service cj-website-api.service cj-website-ingress.service || true
+  journalctl -u cj-website-client.service -u cj-website-api.service -u cj-website-ingress.service -n 80 --no-pager || true
   exit 1
 fi
 
@@ -1309,15 +1279,15 @@ Frontend source: $CLIENT (mapped folder, mounted read-only)
 API source: $API (mapped folder, mounted read-only)
 Runtime stack: $STACK (generated; do not edit)
 Runtime logs: $LOGS (browser.jsonl, api.jsonl, vite.log, api.log and optionally nginx.log)
-Service: cj-website.service
-Stack: ingress nginx :80 -> Vite :5173 and FastAPI/Uvicorn :8000 (one private Docker network)
+Services: cj-website-client.service, cj-website-api.service, cj-website-ingress.service
+Stack: native nginx :80 -> Vite :5173 and FastAPI/Uvicorn :8000
 Smoke test: bash $STACK/smoke-test.sh
 Public HMR acceptance test: SKIP_API=1 SKIP_FRONTEND=1 bash $STACK/smoke-test.sh https://$CJ_HOSTNAME $CJ_HOSTNAME
 
 Notes:
 - Vite runs in development mode and is not a production web server. It is
-  intentionally limited to the dependencies baked into the app images.
-- Both source folders are read-only in the containers. Chat writes through the
+  intentionally limited to the dependencies installed under /opt/cj-website.
+- The app treats both source folders as read-only. Chat writes through the
   volume API; runtime caches and virtual environments stay outside them.
 - Runtime logs are written to the mapped logs folder. They are bounded and
   rotated; logging failures never stop the site.
