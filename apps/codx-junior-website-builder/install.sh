@@ -1049,7 +1049,7 @@ NGINX
 
 cat > "$STACK/nginx-start.sh" <<'SH'
 #!/bin/sh
-set -u
+set -eu
 
 LOG_DIR=/opt/cj-website/logs
 LOG="$LOG_DIR/nginx.log"
@@ -1087,6 +1087,7 @@ COPY nginx.conf /opt/cj-website/nginx.conf.template
 COPY nginx-start.sh /opt/cj-website/nginx-start.sh
 RUN chmod +x /opt/cj-website/nginx-start.sh
 ENTRYPOINT ["/opt/cj-website/nginx-start.sh"]
+CMD ["nginx", "-g", "daemon off;"]
 DOCKER
 
 cat > "$STACK/Dockerfile.client" <<'DOCKER'
