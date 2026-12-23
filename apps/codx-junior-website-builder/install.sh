@@ -4,7 +4,7 @@
 # launchers live under /opt/cj-website.
 
 apt-get update
-apt-get install -y nginx python3-venv python3-pip curl ca-certificates
+apt-get install -y --no-install-recommends nginx python3-venv curl ca-certificates
 
 # The packaged nginx unit must not compete for guest port 80. The generated
 # cj-website-ingress service runs nginx with the app configuration instead.
@@ -1157,7 +1157,7 @@ if [ -z "$token" ]; then
 fi
 
 key=$(head -c 16 /dev/urandom | base64 | tr -d '\r\n')
-code=$(curl -sS -o /dev/null -w '%{http_code}' --http1.1 --max-time 5 \
+code=$(curl -s -o /dev/null -w '%{http_code}' --http1.1 --max-time 5 \
   -H "Host: $HOST" -H "Origin: https://$HOST" \
   -H "Connection: Upgrade" -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: $key" \

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "codx-junior-website-builder",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "CODx Junior Website Builder",
   "category": "Website",
   "description": "Development website builder with a Vite frontend and Python API running natively as systemd services, served from mounted source folders with runtime logs.",
