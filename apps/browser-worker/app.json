@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "browser-worker",
+  "version": "1.0.0",
+  "name": "Browser worker",
+  "category": "AI",
+  "description": "A headless Chromium worker for paid browser automation and screenshots. The platform API calls it with a shared token; it is not a customer-facing app. Runs the prebuilt browser-worker container image on port 80 behind the edge.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 1,
+    "memory": 2,
+    "disk": 20
+  },
+  "website": "https://www.codx-junior.ai",
+  "tags": [
+    "browser",
+    "automation",
+    "internal"
+  ],
+  "env": {
+    "BROWSER_WORKER_TOKEN": {
+      "description": "Shared secret the platform API uses to call the worker (required).",
+      "required": true,
+      "secret": true
+    },
+    "BROWSER_WORKER_IMAGE": {
+      "description": "Prebuilt browser-worker container image.",
+      "default": "ghcr.io/codx-junior/browser-worker:latest"
+    }
+  }
+}
