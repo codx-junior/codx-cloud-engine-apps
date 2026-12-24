@@ -63,9 +63,22 @@ const TOKEN = String(process.env.TICKET_WORKER_TOKEN || '').trim()
 const PORT = Number(process.env.PORT || 8790)
 const POLL_MS = Math.max(1000, Number(process.env.TICKET_WORKER_POLL_MS) || 5000)
 const WORKSPACE = process.env.TICKET_WORKER_WORKSPACE || '/var/lib/ticket-worker/workspace'
+// The customer volumes are mounted under /workspace, so the harness runs with
+// /workspace as its session directory: DSH's workspace-write sandbox then
+// allows the agent to edit the mounted files without an approval prompt.
+const AGENT_WORKSPACE = process.env.TICKET_WORKER_AGENT_WORKSPACE || '/workspace'
 const DSH_BIN = process.env.DSH_BIN || 'dsh'
 const DSH_PROFILE = process.env.DSH_PROFILE || 'sdk'
 const DSH_TIMEOUT_MS = Math.max(10000, Number(process.env.DSH_TIMEOUT_MS) || 30 * 60 * 1000)
+const DSH_HOME = String(process.env.DSH_HOME || join(process.env.HOME || '/root', '.dsh'))
+const CODX_AI_URL = String(process.env.CODX_JUNIOR_AI_URL || '').trim()
+const CODX_AI_KEY = String(process.env.CODX_JUNIOR_AI_KEY || '').trim()
+const CODX_AI_MODEL = String(process.env.CODX_JUNIOR_AI_MODEL || '').trim()
+const PLATFORM_AI = Boolean(CODX_AI_URL && CODX_AI_KEY && CODX_AI_MODEL)
+const AI_PROVIDER = String(
+  process.env.DSH_PROVIDER || (PLATFORM_AI ? 'codx-junior' : 'deepseek-official')
+).trim()
+const AI_MODEL = String(process.env.DSH_MODEL || CODX_AI_MODEL || 'deepseek-v4-flash').trim()
 const VERSION = '1.0.0'
 
 if (!TOKEN || !BASE_URL) {
@@ -74,6 +87,59 @@ if (!TOKEN || !BASE_URL) {
 }
 
 mkdirSync(WORKSPACE, { recursive: true })
+mkdirSync(AGENT_WORKSPACE, { recursive: true })
+
+// The platform AI gateway is OpenAI-compatible, while DSH's built-in DeepSeek
+// provider speaks the Messages API. Register the gateway as a pi-ai provider
+// and keep the wallet id in DSH's credential store, exactly like the `dsh`
+// engine app does.
+function ensureProviderConfig() {
+  if (!PLATFORM_AI) return
+  const quote = (value) => JSON.stringify(String(value))
+  mkdirSync(DSH_HOME, { recursive: true })
+  writeFileSync(
+    join(DSH_HOME, '.credentials.yaml'),
+    ['version: 1', 'refs:', `  CODX_JUNIOR_AI_KEY: ${quote(CODX_AI_KEY)}`, ''].join('\n'),
+    { mode: 0o600 }
+  )
+  const models = [...new Set([CODX_AI_MODEL, AI_MODEL].filter(Boolean))]
+  const patch = [
+    '- insert:',
+    '    - id: llm-pi-ai-codx-junior',
+    "      name: '@deepseek-ai/dsh-llm-pi-ai/provider'",
+    '      config:',
+    '        provider: codx-junior',
+    '        displayName: codx-junior AI',
+    '        apiKeyEnv: CODX_JUNIOR_AI_KEY',
+    '        api: openai-completions',
+    `        baseURL: ${quote(CODX_AI_URL)}`,
+    '        compat:',
+    '          maxTokensField: max_tokens',
+    '          supportsStore: false',
+    '          supportsReasoningEffort: true',
+    '          requiresReasoningContentOnAssistantMessages: true',
+    '          thinkingFormat: deepseek',
+    '        models:',
+    ...models.flatMap((id) => [
+      `          - id: ${quote(id)}`,
+      '            contextWindow: 65536',
+      '            maxTokens: 8192',
+      '            reasoningEfforts:',
+      '              off:',
+      '              low: low',
+      '              high: high',
+      '              max: max',
+    ]),
+    '- id: agent-default-model',
+    '  config:',
+    '    provider: codx-junior',
+    `    model: ${quote(AI_MODEL)}`,
+    '',
+  ].join('\n')
+  writeFileSync(join(DSH_HOME, 'cordis.patch.yml'), patch, { mode: 0o644 })
+}
+
+ensureProviderConfig()
 
 let stopping = false
 
@@ -112,7 +178,7 @@ function dshEnv() {
     TMPDIR: process.env.TMPDIR || '/tmp',
     LANG: process.env.LANG || 'C.UTF-8',
   }
-  if (process.env.DSH_HOME) env.DSH_HOME = process.env.DSH_HOME
+  if (DSH_HOME) env.DSH_HOME = DSH_HOME
   const key = process.env.CODX_JUNIOR_AI_KEY || process.env.DEEPSEEK_API_KEY
   const url = process.env.CODX_JUNIOR_AI_URL || process.env.DEEPSEEK_BASE_URL
   if (key) env.DEEPSEEK_API_KEY = key
@@ -149,7 +215,7 @@ function runDsh(job, { onEvent, onHeartbeat } = {}) {
     const command = /\.[cm]?js$/.test(DSH_BIN) ? process.execPath : DSH_BIN
     const spawnArgs = /\.[cm]?js$/.test(DSH_BIN) ? [DSH_BIN, ...args] : args
     const child = spawn(command, spawnArgs, {
-      cwd: WORKSPACE,
+      cwd: AGENT_WORKSPACE,
       env: dshEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -272,9 +338,9 @@ function runDsh(job, { onEvent, onHeartbeat } = {}) {
 
     ;(async () => {
       await request('initialize', {
-        cwd: WORKSPACE,
-        provider: process.env.DSH_PROVIDER || 'deepseek-official',
-        model: process.env.DSH_MODEL || process.env.CODX_JUNIOR_AI_MODEL || 'deepseek-v4-flash',
+        cwd: AGENT_WORKSPACE,
+        provider: AI_PROVIDER,
+        model: AI_MODEL,
         approvalRequests: true,
       })
       const result = await request('session/query', {
