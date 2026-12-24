@@ -50,7 +50,7 @@ the built-in apps already use these folders as their persistent locations. See
 | --- | --- | --- |
 | `dsh` | AI | DeepSeek Harness at `/dsh` behind nginx on port 80 |
 | `browser-worker` | AI | Internal headless-Chromium worker for paid browser automation (token only) |
-| `ticket-worker` | AI | Internal task-ticket worker for customers' own servers (token only) |
+| `ticket-worker` | AI | Internal DeepSeek Harness worker that runs a customer's task tickets on their own server (token only) |
 | `wordpress` | CMS | WordPress, nginx, PHP-FPM, MariaDB |
 | `codx-junior` | AI | the published `codxjuniorai/codx-junior` image |
 | `nextcloud` | Files | Nextcloud + MariaDB containers |
