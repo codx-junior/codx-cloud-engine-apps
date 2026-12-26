@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "ticket-worker",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "Ticket worker",
   "category": "AI",
   "description": "Runs the customer's codx-junior task tickets on their own server with DeepSeek Harness. Installed natively with Node.js and DSH (no container) as a systemd service behind the edge; the platform API and the worker talk through a lease queue and a ticket-scoped MCP. It is not a customer-facing app. Consumes one app slot and requires the Advanced or White label plan.",

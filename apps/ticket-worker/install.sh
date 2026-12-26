@@ -50,6 +50,7 @@ cat > "$APP_DIR/server.mjs" <<'TICKET_WORKER_SERVER'
 //   DSH_BIN, DSH_HOME, DSH_PROFILE, DSH_PROVIDER, DSH_MODEL, DSH_TIMEOUT_MS
 //   TICKET_WORKER_WORKSPACE workspace directory (default /var/lib/ticket-worker/workspace)
 //   TICKET_WORKER_POLL_MS   poll interval (default 5000)
+//   TICKET_WORKER_CONCURRENCY jobs run in parallel (default 4, platform cap 5)
 //   PORT                    health endpoint port (default 8790)
 
 import { spawn } from 'node:child_process'
@@ -70,6 +71,14 @@ const AGENT_WORKSPACE = process.env.TICKET_WORKER_AGENT_WORKSPACE || '/workspace
 const DSH_BIN = process.env.DSH_BIN || 'dsh'
 const DSH_PROFILE = process.env.DSH_PROFILE || 'sdk'
 const DSH_TIMEOUT_MS = Math.max(10000, Number(process.env.DSH_TIMEOUT_MS) || 30 * 60 * 1000)
+// The platform leases at most five jobs per poll. Each job is its own DSH child
+// process, so the worker can run several tickets at once; four is the default
+// for a CJ11 worker (LLM calls wait on the network, not on the CPU) and can be
+// lowered/raised with the environment variable, clamped to the platform cap.
+const CONCURRENCY = Math.min(
+  5,
+  Math.max(1, Math.round(Number(process.env.TICKET_WORKER_CONCURRENCY) || 4))
+)
 const DSH_HOME = String(process.env.DSH_HOME || join(process.env.HOME || '/root', '.dsh'))
 const CODX_AI_URL = String(process.env.CODX_JUNIOR_AI_URL || '').trim()
 const CODX_AI_KEY = String(process.env.CODX_JUNIOR_AI_KEY || '').trim()
@@ -142,6 +151,7 @@ function ensureProviderConfig() {
 ensureProviderConfig()
 
 let stopping = false
+let activeJobs = 0
 
 function log(...args) {
   console.log(`[ticket-worker] ${new Date().toISOString()}`, ...args)
@@ -224,6 +234,7 @@ function runDsh(job, { onEvent, onHeartbeat } = {}) {
     let nextId = 1
     let settled = false
     let lastAssistant = ''
+    let toolCount = 0
     const pending = new Map()
     const sessionId = `ticket-worker-${job.id}`
 
@@ -305,7 +316,9 @@ function runDsh(job, { onEvent, onHeartbeat } = {}) {
             : String(data.message?.content || '')
           if (text.trim()) lastAssistant = text.trim()
         } else if (type === 'tool/call' && onEvent) {
-          onEvent({ type: 'tool', text: `Tool: ${String(data.name || 'tool')}` }).catch(() => {})
+          toolCount += 1
+          const tool = String(data.name || 'tool')
+          onEvent({ type: 'tool', text: `Tool: ${tool}`, tool, count: toolCount }).catch(() => {})
         }
       }
     }
@@ -384,19 +397,32 @@ async function runJob(job) {
   }
 }
 
-async function pollOnce() {
-  const result = await api('/api/tickets/worker/leases', { body: { limit: 1 } })
-  const job = Array.isArray(result?.leases) ? result.leases[0] : null
-  if (!job) return false
-  await runJob(job)
+// Pull only as many jobs as there is room for, then let every one of them run
+// concurrently. `activeJobs` is decremented when a DSH run finishes (success or
+// failure), which lets the next poll take the ticket that was waiting.
+async function pollAndStart() {
+  if (stopping) return false
+  const free = CONCURRENCY - activeJobs
+  if (free <= 0) return false
+  const result = await api('/api/tickets/worker/leases', { body: { limit: free } })
+  const leasedJobs = Array.isArray(result?.leases) ? result.leases : []
+  if (!leasedJobs.length) return false
+  for (const job of leasedJobs) {
+    activeJobs += 1
+    void runJob(job)
+      .catch((error) => log(`job ${job?.id} failed outside its handler: ${error?.message || error}`))
+      .finally(() => {
+        activeJobs = Math.max(0, activeJobs - 1)
+      })
+  }
   return true
 }
 
 async function loop() {
   while (!stopping) {
     try {
-      const worked = await pollOnce()
-      if (!worked) await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+      const started = await pollAndStart()
+      if (!started) await new Promise((resolve) => setTimeout(resolve, POLL_MS))
     } catch (error) {
       log(`poll failed: ${error?.message || error}`)
       await new Promise((resolve) => setTimeout(resolve, Math.max(POLL_MS, 10000)))
@@ -406,7 +432,14 @@ async function loop() {
 
 const server = createServer((req, res) => {
   if (req.url === '/health') {
-    const body = JSON.stringify({ ok: true, worker: 'ticket-worker', version: VERSION, busy: false })
+    const body = JSON.stringify({
+      ok: true,
+      worker: 'ticket-worker',
+      version: VERSION,
+      busy: activeJobs > 0,
+      active_jobs: activeJobs,
+      concurrency: CONCURRENCY,
+    })
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
     res.end(body)
     return
