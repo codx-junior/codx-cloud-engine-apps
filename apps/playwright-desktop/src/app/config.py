@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     vnc_auth_disabled_file: Path = Path("/etc/cj-playwright-desktop/vnc-auth-disabled")
 
     # Agent tasks.
+    agent_max_concurrent_tasks: int = Field(default=4, ge=1, le=20)
     agent_max_steps: int = Field(default=60, ge=1, le=500)
     agent_timeout_seconds: float = Field(default=600, gt=0, le=7_200)
     agent_max_failures: int = Field(default=3, ge=1, le=20)
@@ -55,6 +56,11 @@ class Settings(BaseSettings):
     max_command_timeout_ms: int = Field(default=120_000, ge=100, le=300_000)
     page_text_max_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
     page_links_max: int = Field(default=200, ge=0, le=2_000)
+
+    # Page watchers.
+    max_watchers: int = Field(default=100, ge=1, le=1_000)
+    watcher_evaluate_timeout_seconds: float = Field(default=15, ge=0.5, le=120)
+    watcher_event_retention_days: int = Field(default=30, ge=1, le=3_650)
 
     # AI-generated Playwright tests.
     test_max_attempts: int = Field(default=3, ge=1, le=5)

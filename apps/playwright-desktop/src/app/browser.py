@@ -98,6 +98,34 @@ class PlaywrightRuntime:
             self.executable_path = None
 
 
+class AgentBrowserView:
+    """One agent's view of the shared persistent browser.
+
+    Browser-use tasks get a dedicated CDP controller focused on their own tab,
+    so several chats can work in parallel in the same profile without racing on
+    the main controller's current target. Firefox/WebKit tasks use the same
+    view to pin their Playwright page.
+    """
+
+    def __init__(self, browser: "PersistentBrowser", page: Any, session: Any = None) -> None:
+        self._browser = browser
+        self._page = page
+        self._session = session
+
+    @property
+    def supports_browser_use(self) -> bool:
+        return self._browser.supports_browser_use
+
+    @property
+    def session(self) -> Any:
+        if self._session is not None:
+            return self._session
+        return self._browser.session
+
+    async def agent_page(self) -> Any:
+        return self._page
+
+
 class PersistentBrowser:
     """One visible, persistent Chromium profile shared by the desktop, API and agent."""
 
@@ -375,6 +403,28 @@ class PersistentBrowser:
             links=[LinkInfo(**link) for link in data.get("links", [])[: self.settings.page_links_max]],
         )
 
+    def page_context(self) -> Any:
+        """Return the one persistent browser context that owns the profile."""
+
+        if self._context is not None:
+            return self._context
+        if self._pw_browser is not None and self._pw_browser.contexts:
+            return self._pw_browser.contexts[0]
+        raise AppError("browser_not_running", "The browser is not running.", status_code=409)
+
+    async def new_watcher_page(self, url: str, *, timeout_ms: int) -> Any:
+        """Open a tab for a page watcher in the persistent logged-in profile."""
+
+        context = self.page_context()
+        page = await context.new_page()
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+        except Exception:
+            with contextlib.suppress(Exception):
+                await page.close(run_before_unload=False)
+            raise
+        return page
+
     async def take_screenshot(self, page_id: int | None = None, full_page: bool = False) -> tuple[bytes, PageInfo]:
         resolved_id, page = self._page_for(page_id)
         timeout = self._timeout_ms(None)
@@ -420,17 +470,77 @@ class PersistentBrowser:
             if self._active_page_id is None or self._active_page_id not in self._pages:
                 return
             page = self._pages[self._active_page_id]
-            cdp = await page.context.new_cdp_session(page)
-            try:
-                info = await cdp.send("Target.getTargetInfo")
-            finally:
-                with contextlib.suppress(Exception):
-                    await cdp.detach()
-            target_id = (info or {}).get("targetInfo", {}).get("targetId")
+            target_id = await self._page_target_id(page)
             if target_id:
                 await self._session.get_or_create_cdp_session(target_id=target_id, focus=True)
         except Exception:
             logger.debug("could not sync browser-use focus", exc_info=True)
+
+    async def _page_target_id(self, page: Any) -> str:
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            info = await cdp.send("Target.getTargetInfo")
+        finally:
+            with contextlib.suppress(Exception):
+                await cdp.detach()
+        return str((info or {}).get("targetInfo", {}).get("targetId") or "")
+
+    async def agent_target(self, page_id: int) -> tuple[Any, str]:
+        self._refresh_pages()
+        page = self._pages.get(page_id)
+        if page is None:
+            raise AppError("page_not_found", f"No open page has id {page_id}.", status_code=404)
+        if not self.engine.use_browser_use:
+            return page, ""
+        if not self._cdp_url:
+            raise AppError(
+                "browser_not_running",
+                "The browser has no CDP endpoint for a parallel agent session.",
+                status_code=409,
+            )
+        target_id = await self._page_target_id(page)
+        if not target_id:
+            raise AppError(
+                "target_not_found",
+                f"The browser tab {page_id} has no CDP target.",
+                status_code=404,
+            )
+        return page, target_id
+
+    async def new_agent_session(self, target_id: str) -> Any:
+        """Attach a second browser-use controller to this browser's own tab.
+
+        The controller connects over the same CDP endpoint and owns its focus
+        target, so it shares the persistent profile/cookies while another chat
+        is working in a different tab.
+        """
+
+        from browser_use import BrowserProfile, BrowserSession
+
+        if not self._cdp_url:
+            raise AppError(
+                "browser_not_running",
+                "The browser has no CDP endpoint for a parallel agent session.",
+                status_code=409,
+            )
+        profile = BrowserProfile(
+            cdp_url=self._cdp_url,
+            keep_alive=False,
+            downloads_path=str(self.settings.data_dir / "downloads"),
+            highlight_elements=False,
+            enable_default_extensions=False,
+        )
+        session = BrowserSession(browser_profile=profile)
+        try:
+            await asyncio.wait_for(
+                session.start(), timeout=self.settings.browser_start_timeout_seconds
+            )
+            await session.get_or_create_cdp_session(target_id=target_id, focus=True)
+        except Exception:
+            with contextlib.suppress(Exception):
+                await session.stop()
+            raise
+        return session
 
     # ------------------------------------------------------------------
     # Commands
@@ -595,12 +705,20 @@ class BrowserService:
         self._browser: PersistentBrowser | None = None
         self._engine = get_engine(read_selected_engine(settings))
         self._lock = asyncio.Lock()
-        self.active_agent_task_id: str | None = None
+        self.active_agent_tasks: set[str] = set()
+        self._page_locks: dict[int, asyncio.Lock] = {}
+        self._watcher_pages: dict[str, Any] = {}
         self._running = False
 
     @property
+    def active_agent_task_id(self) -> str | None:
+        """The first active agent task id, for status details and old callers."""
+
+        return next(iter(self.active_agent_tasks), None)
+
+    @property
     def busy(self) -> bool:
-        return self.active_agent_task_id is not None or self._lock.locked()
+        return bool(self.active_agent_tasks) or self._lock.locked()
 
     @property
     def engine(self) -> BrowserEngine:
@@ -627,6 +745,7 @@ class BrowserService:
 
     async def _close_browser_locked(self) -> None:
         browser, self._browser = self._browser, None
+        self._watcher_pages.clear()
         if browser is not None:
             with contextlib.suppress(Exception):
                 await browser.close()
@@ -647,16 +766,16 @@ class BrowserService:
         self._browser = browser
         return browser
 
-    def _require_unlocked(self) -> None:
-        if self.active_agent_task_id is not None or self._lock.locked():
+    def _require_no_agents(self) -> None:
+        if self.active_agent_tasks or self._lock.locked():
             raise conflict(
                 "task_busy",
-                "The browser is running an agent task or another operation. Stop it or retry shortly.",
-                details={"agent_task_id": self.active_agent_task_id},
+                "The browser is running an agent task or another operation. Stop the tasks or retry shortly.",
+                details={"agent_task_ids": sorted(self.active_agent_tasks)},
             )
 
     async def start_browser(self) -> None:
-        if self.active_agent_task_id is not None or self._lock.locked():
+        if self.active_agent_tasks or self._lock.locked():
             raise conflict("task_busy", "The browser is already in use. Retry shortly.")
         await self._lock.acquire()
         try:
@@ -672,22 +791,61 @@ class BrowserService:
             self._lock.release()
 
     @asynccontextmanager
-    async def agent_lease(self, task_id: str):
-        await self._lock.acquire()
-        self.active_agent_task_id = task_id
-        try:
+    async def agent_lease(self, task_id: str, page_id: int | None = None):
+        if page_id is None:
+            # Legacy tasks without a tab keep the single shared browser-use
+            # controller and therefore run one at a time.
+            await self._lock.acquire()
+            self.active_agent_tasks.add(task_id)
             try:
-                browser = await self._ensure_browser_locked()
-            except Exception as exc:
-                raise AppError(
-                    "browser_start_failed",
-                    f"The browser could not be started: {self._safe_error(exc)}",
-                    status_code=502,
-                ) from None
-            yield browser
-        finally:
-            self.active_agent_task_id = None
-            self._lock.release()
+                try:
+                    browser = await self._ensure_browser_locked()
+                except Exception as exc:
+                    raise AppError(
+                        "browser_start_failed",
+                        f"The browser could not be started: {self._safe_error(exc)}",
+                        status_code=502,
+                    ) from None
+                yield browser
+            finally:
+                self.active_agent_tasks.discard(task_id)
+                self._lock.release()
+            return
+
+        # A task bound to a tab gets its own browser-use controller focused on
+        # that tab. Other chats can run in different tabs at the same time in
+        # the same persistent browser/profile.
+        page_lock = self._page_locks.setdefault(page_id, asyncio.Lock())
+        async with page_lock:
+            async with self._lock:
+                try:
+                    browser = await self._ensure_browser_locked()
+                except Exception as exc:
+                    raise AppError(
+                        "browser_start_failed",
+                        f"The browser could not be started: {self._safe_error(exc)}",
+                        status_code=502,
+                    ) from None
+                try:
+                    page, target_id = await browser.agent_target(page_id)
+                except AppError:
+                    raise
+                except Exception as exc:
+                    raise AppError(
+                        "command_failed", self._safe_error(exc), status_code=422
+                    ) from None
+                self.active_agent_tasks.add(task_id)
+
+            session: Any = None
+            try:
+                if browser.supports_browser_use:
+                    session = await browser.new_agent_session(target_id)
+                yield AgentBrowserView(browser, page, session)
+            finally:
+                if session is not None:
+                    with contextlib.suppress(Exception):
+                        await session.stop()
+                self.active_agent_tasks.discard(task_id)
 
     async def status(self) -> dict[str, Any]:
         browser = self._browser
@@ -740,7 +898,7 @@ class BrowserService:
                 f"{new_engine.label} is not installed on this deployment.",
                 status_code=409,
             )
-        if self.active_agent_task_id is not None or self._lock.locked():
+        if self.active_agent_tasks or self._lock.locked():
             raise conflict("task_busy", "The browser is in use. Switch browsers after the current task finishes.")
 
         await self._lock.acquire()
@@ -767,8 +925,123 @@ class BrowserService:
         finally:
             self._lock.release()
 
+    # ------------------------------------------------------------------
+    # Page watchers
+    # ------------------------------------------------------------------
+    async def _watcher_browser_locked(self) -> PersistentBrowser:
+        try:
+            return await self._ensure_browser_locked()
+        except AppError:
+            raise
+        except Exception as exc:
+            raise AppError(
+                "browser_start_failed",
+                f"The browser could not be started: {self._safe_error(exc)}",
+                status_code=502,
+            ) from None
+
+    async def _watcher_page_locked(
+        self,
+        browser: PersistentBrowser,
+        key: str,
+        start_url: str,
+    ) -> tuple[Any, bool]:
+        page = self._watcher_pages.get(key)
+        if page is not None:
+            try:
+                if not page.is_closed():
+                    return page, False
+            except Exception:
+                pass
+            self._watcher_pages.pop(key, None)
+        try:
+            page = await browser.new_watcher_page(
+                start_url, timeout_ms=self._watcher_timeout_ms()
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            raise AppError(
+                "watcher_page_failed",
+                f"The watched page could not be opened: {self._safe_error(exc)}",
+                status_code=502,
+            ) from None
+        self._watcher_pages[key] = page
+        return page, True
+
+    def _watcher_timeout_ms(self) -> int:
+        return max(
+            1_000,
+            min(self.settings.browser_command_timeout_ms, self.settings.max_command_timeout_ms),
+        )
+
+    async def watcher_page_status(self, key: str, start_url: str) -> dict[str, Any]:
+        await self._lock.acquire()
+        try:
+            browser = await self._watcher_browser_locked()
+            page, created = await self._watcher_page_locked(browser, key, start_url)
+            return {
+                "page_url": page.url,
+                "page_title": await browser._safe_title(page),
+                "created": created,
+            }
+        finally:
+            self._lock.release()
+
+    async def watcher_page_eval(
+        self,
+        key: str,
+        start_url: str,
+        script: str,
+        *,
+        reload: bool = False,
+        timeout_seconds: float = 15.0,
+    ) -> dict[str, Any]:
+        await self._lock.acquire()
+        try:
+            browser = await self._watcher_browser_locked()
+            page, created = await self._watcher_page_locked(browser, key, start_url)
+            try:
+                if reload:
+                    await page.reload(
+                        wait_until="domcontentloaded",
+                        timeout=self._watcher_timeout_ms(),
+                    )
+                result = await asyncio.wait_for(
+                    page.evaluate(script),
+                    timeout=max(0.5, timeout_seconds),
+                )
+            except AppError:
+                raise
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                raise AppError(
+                    "watcher_check_failed",
+                    f"The watched page could not be evaluated: {self._safe_error(exc)}",
+                    status_code=502,
+                ) from None
+            return {
+                "page_url": page.url,
+                "page_title": await browser._safe_title(page),
+                "created": created,
+                "reloaded": bool(reload),
+                "result": result,
+            }
+        finally:
+            self._lock.release()
+
+    async def close_watcher_page(self, key: str) -> None:
+        await self._lock.acquire()
+        try:
+            page = self._watcher_pages.pop(key, None)
+            if page is not None:
+                with contextlib.suppress(Exception):
+                    await page.close(run_before_unload=False)
+        finally:
+            self._lock.release()
+
     async def _locked_browser(self, *, require_running: bool = False) -> PersistentBrowser:
-        self._require_unlocked()
         await self._lock.acquire()
         try:
             if require_running:
@@ -796,7 +1069,6 @@ class BrowserService:
         self._lock.release()
 
     async def run_command(self, command: BrowserCommand) -> BrowserOutcome:
-        self._require_unlocked()
         await self._lock.acquire()
         try:
             browser = await self._ensure_browser_locked()

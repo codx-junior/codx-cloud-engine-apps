@@ -1,7 +1,8 @@
 # Playwright Desktop
 
-A Debian 12 KDE desktop you can open in a browser, with a persistent visible browser
-browser, Playwright, an OpenAI-compatible browser agent and AI-generated Playwright tests.
+A Debian 12 KDE desktop you can open in a browser, with a persistent visible browser,
+Playwright, an OpenAI-compatible browser agent, page watchers and AI-generated
+Playwright tests.
 It is an engine app (`image: debian-12`) intended for one trusted operator or a small
 team that wants a shared, always-on browser workstation.
 
@@ -20,10 +21,16 @@ team that wants a shared, always-on browser workstation.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
   handling, reading page text and screenshots. The browser screenshot button downloads
   a PNG.
+- **Page watchers** for always-on page monitoring. Store a CSS or JavaScript extractor
+  and a comparison rule; the app evaluates it in a managed tab in the persistent
+  browser profile and records an event when the value changes, increases, decreases or
+  crosses a true/false condition. Events are available through a cursor-based API for
+  another codx service to turn into notifications or browser tasks.
 - **Natural-language agent tasks** on the persistent browser. Chromium-family engines use
   `browser-use`; Firefox and WebKit use a browser-agnostic Playwright JSON-action agent.
-  Each task can select an open tab/session; multiple tasks can be queued on the same
-  tab and run in order.
+  Each task can select an open tab/session. Tasks in different tabs run concurrently
+  in the same persistent browser (each with its own agent controller); tasks on the
+  same tab are queued and run in order.
 - **AI-generated pytest-playwright tests**: an OpenAI-compatible model writes a test,
   the app runs it in an isolated headless browser under an unprivileged Unix user, and
   feeds failures back to the model for a bounded number of repair attempts. Failure
@@ -116,6 +123,12 @@ ownership and modes for a newly mounted volume, creates the test directories, an
 recreates the X authority and KDE defaults when a fresh volume replaces the old data
 directory. The session root has to be writable by `cj-playwright-desktop`.
 
+The session volume is mounted as virtio-9p. SQLite therefore uses its rollback journal
+instead of WAL, whose shared-memory mapping is not supported on 9p, and the API service
+sets `GSETTINGS_BACKEND=memory` so Chromium's dconf shared-memory backend does not abort
+on the same filesystem. A database left in WAL mode by an older release is moved aside
+at startup (as `app.sqlite3.broken-*`) and recreated automatically.
+
 If a volume is mapped over an existing server, the files already in
 `/var/lib/cj-playwright-desktop` on the root disk are hidden by the mount. Map the
 volume before the first session or copy the existing `data/` and `tests/` content into
@@ -154,6 +167,14 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 | `GET /v1/browser/pages` | List tabs. |
 | `GET /v1/browser/pages/{page_id}` | Read page text and links. |
 | `GET /v1/browser/screenshot` | PNG screenshot bytes. |
+| `POST /v1/watchers` | Register a page watcher (URL, extractor, rule, interval). |
+| `GET /v1/watchers` | List all page watchers and their health. |
+| `GET /v1/watchers/{id}` | Read one watcher, including its last value and baseline state. |
+| `PATCH /v1/watchers/{id}` | Edit, pause or resume a watcher. |
+| `DELETE /v1/watchers/{id}` | Remove a watcher and its stored events. |
+| `POST /v1/watchers/preview` | Run an extractor against a URL without creating a watcher. |
+| `POST /v1/watchers/{id}/test` | Run the stored watcher extractor without changing its baseline. |
+| `GET /v1/watch-events` | Read watcher events after a cursor. |
 | `POST /v1/agent/tasks` | Submit a natural-language browser task; optional `page_id` selects an open tab/session. |
 | `GET /v1/agent/tasks/{id}` | Poll task status and final response. |
 | `POST /v1/agent/tasks/{id}/cancel` | Cancel a queued/running task. |
@@ -172,7 +193,8 @@ curl -sS -X POST "$PW/v1/browser/commands" \
   -d '{"command":"goto","url":"https://example.com/","wait_until":"load"}'
 
 # Optional page_id selects an open tab from GET /v1/browser; omit it to use the
-# active tab. Multiple tasks can target the same page_id and are queued.
+# active tab. Tasks on different tabs run concurrently; tasks on the same page_id
+# are queued and run in order.
 curl -sS -X POST "$PW/v1/agent/tasks" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"input":"Return the page title.","page_id":2}'
@@ -182,11 +204,161 @@ curl -sS -X POST "$PW/v1/tests" \
   -d '{"url":"https://example.com/","goal":"Verify the page title is Example Domain."}'
 ```
 
-The browser is shared. An agent task waits for a running command, but a command returns
-HTTP 409 `task_busy` while an agent task is running. Multiple agent tasks can be queued;
-they are serialized through the same persistent browser, and each can target the same
-open tab with `page_id`. Tests run separately in isolated headless browsers and do not
-contend for the desktop browser.
+The browser is shared. Commands can run while agent tasks are active (for example to
+open a tab for another chat); use `page_id` to address the tab you mean. Agent tasks on
+different tabs run concurrently, each with its own browser-use controller focused on
+that tab, while tasks on the same tab wait for each other. All controllers share the
+same persistent profile and cookies. Switching the browser engine still waits for the
+active tasks because it restarts the browser. Tests run separately in isolated headless
+browsers and do not contend for the desktop browser.
+
+`AGENT_MAX_CONCURRENT_TASKS` (default `4`) caps how many agent tasks the service runs
+at once; extra tasks stay queued.
+
+## Page watchers
+
+A **watcher** is a stored page rule that runs inside this app. It is closer to a
+managed userscript than to a webhook: its extractor is evaluated in a real tab in the
+current persistent browser profile, so it can see pages behind saved logins. It is not
+installed in the user's everyday browser and needs no Greasemonkey or extension
+installation. The extractor runs in the page with the page's own access, but it never
+receives the app's API token or deployment credentials.
+
+Each watcher owns a dedicated tab. The tab appears in the live browser and in
+`GET /v1/browser/pages`. If a person closes it, the runtime opens it again at the
+watcher's URL. The tab uses the saved profile; its title and page are visible on the
+desktop. A watcher does not take over a browser-chat tab.
+
+### Extractor and rule
+
+An extractor returns a value; a rule compares that value with the previous baseline.
+
+CSS extractor:
+
+```json
+{
+  "type": "css",
+  "selector": ".price",
+  "as": "text"
+}
+```
+
+`as` can be `text`, `html`, `value`, `attribute` (with `attribute`), `count` or
+`exists`. `all: true` returns an array for the per-node modes. A JavaScript expression
+extractor receives the page context and must return a JSON-serializable value:
+
+```json
+{
+  "type": "expression",
+  "expression": "() => Number(document.querySelector('.price').textContent.replace(/[^0-9.]/g, ''))"
+}
+```
+
+Rules (`operator`):
+
+| Operator | Fires when |
+| --- | --- |
+| `changed` | The value differs from the previous value. |
+| `increased` | The numeric value is greater than the previous value. |
+| `decreased` | The numeric value is less than the previous value. |
+| `became_true` | The value was falsey and is now truthy. |
+| `became_false` | The value was truthy and is now falsey. |
+
+`increased` and `decreased` need numbers; use `Number(...)` in an expression when the
+page exposes text. A watch for "price below 100" can return a boolean from the
+expression and use `became_true`, so that a later rise and fall can fire again.
+
+The first successfully extracted value becomes the **baseline** and does not create
+an event. Later checks create at most one event when the rule fires. The baseline is
+updated on every successful check, including when a cooldown suppresses the event, so
+suppressed changes are not replayed later. The cooldown is measured from the last
+emitted event.
+
+Observation must be continuous for a comparison to be meaningful. If a check fails,
+returns no value, leaves the URL scope, or the runtime has to reopen its tab, the
+baseline is discarded. The next successful value is a fresh baseline and does not emit.
+A deliberate `refresh_seconds` reload is still part of continuous observing and can
+emit. A service restart starts every enabled watcher with a fresh baseline, so changes
+that happened while the app or browser was down are not reported later as new.
+
+An expression returning `undefined` means "no value on this check"; the watcher has
+no current baseline. `null` is a real value. A CSS selector that is missing returns no
+value for the per-node modes, but `count` returns `0` and `exists` returns `false`.
+Use `count` or `exists` when disappearance or a new item is the event.
+
+### Pages, scope and health
+
+The watcher opens `url` and evaluates it every `interval_seconds` (default 30).
+`refresh_seconds` optionally reloads the managed tab before a check when that interval
+has elapsed. Without it, the watcher reads the live DOM; useful for single-page apps
+that update themselves.
+
+By default the tab must stay on the starting origin. Set `url_pattern` to a regular
+expression (matched with `re.search`) when the flow legitimately spans origins, for
+example a sign-in host and the application host. If the tab is outside scope, the
+watcher does not evaluate the page; it reports `needs_attention` with the current host.
+Finish signing in in the watched tab or return it to the target page, and checks resume
+when the URL is in scope. A watcher never infers what happened while it was offline.
+
+State values:
+
+- `pending` — waiting for the first check;
+- `watching` — the extractor is running and the baseline is current;
+- `waiting` — the extractor returned no value on the last check;
+- `needs_attention` — the page is outside the allowed URL scope;
+- `error` — the last check failed (selector, page load, expression or wrong value type);
+- `paused` — disabled by the client.
+
+`has_baseline` is true only while `last_value` is a valid comparison baseline. Pending,
+waiting, out-of-scope and error states clear it. Clients should use that flag rather
+than treating a non-null `last_value` as current.
+
+Changing `url`, `url_pattern`, `extractor`, `operator` or `enabled` resets the baseline
+and closes the managed tab. Changing only the name, interval or cooldown keeps the
+current baseline. A stale check cannot overwrite a newer watcher revision.
+
+### API
+
+```bash
+# Register a price-change watcher.
+curl -sS -X POST "$PW/v1/watchers" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "name": "Price change",
+    "url": "https://shop.example.com/product",
+    "extractor": {"type": "css", "selector": ".price", "as": "text"},
+    "operator": "changed",
+    "interval_seconds": 30
+  }'
+
+# Register a new-message watcher using the number of matching items.
+curl -sS -X POST "$PW/v1/watchers" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "name": "New inbox message",
+    "url": "https://app.example.com/inbox",
+    "extractor": {"type": "css", "selector": ".message", "as": "count"},
+    "operator": "increased",
+    "interval_seconds": 30
+  }'
+
+# Poll from a cursor. Keep next_after as the cursor for the next request.
+curl -sS "$PW/v1/watch-events?after=0&limit=100" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+`POST /v1/watchers/preview` runs an extractor against a URL without storing a watcher.
+`POST /v1/watchers/{id}/test` runs the stored extractor without changing its baseline
+or emitting an event. `GET /v1/watch-events` returns ascending event IDs,
+`next_after` and `has_more`; an optional `watcher_id` filters the stream. There is no
+acknowledgement: keep the last consumed ID. Events are retained for
+`WATCHER_EVENT_RETENTION_DAYS` (default 30) and are removed with their watcher.
+
+`MAX_WATCHERS` (default 100) limits registered watchers and
+`WATCHER_EVALUATE_TIMEOUT_SECONDS` (default 15) bounds one extractor evaluation.
+Enabled watchers start the persistent browser when needed, even when
+`BROWSER_AUTOSTART` is false. The watcher runner lives in the API service; it does not
+add another systemd unit.
 
 ## Architecture
 
@@ -246,6 +418,10 @@ Chromium, Chrome, Edge, Firefox or WebKit.
   logged-in accounts. The agent receives web content that may contain prompt
   injection. Only let clients you trust submit agent tasks, and require the agent to
   act only on explicit instructions.
+- Page watcher expressions are trusted code supplied through the authenticated API.
+  They execute in the watched page and can read or fetch anything that page can; they
+  do not receive the deployment API token. Prefer CSS extractors where they express
+  the rule, and only allow trusted clients to register watchers.
 - Agent actions are not approval-gated. A task can navigate, click and type as
   soon as it runs. If you are automating a logged-in account, watch it through noVNC
   or use a restricted account; use the browser command API when you need a deterministic,
@@ -294,7 +470,9 @@ python3 -m venv /tmp/pwdesk-test-venv
 
 The tests cover authentication, request validation, the browser command API against a
 local page with real headless Chromium, screenshots, test-job generation/artifact flow,
-repair retries and the agent queue with mocked execution. The engine deployment also
+repair retries, the concurrent agent queue (different tabs run in parallel, the same
+tab stays ordered) and page watchers (baseline, price change, new-item count, preview
+and cursor pagination) with mocked execution where appropriate. The engine deployment also
 exercises the real DeepSeek-compatible agent and test-runner user on KDE.
 
 ## Limitations
@@ -302,9 +480,9 @@ exercises the real DeepSeek-compatible agent and test-runner user on KDE.
 - No multi-user VM isolation, RDP server or desktop audio.
 - One active persistent browser at a time. Each engine keeps a separate profile and
   switching engines restarts the browser, so open tabs are lost while logins persist.
-  Agent tasks can select an open tab/session and are serialized; two agents do not run
-  simultaneously on the same browser. Tab-level locking is not implemented, so a human
-  using the desktop can still race an API call.
+  Agent tasks on different tabs run concurrently through separate CDP controllers;
+  tasks on the same tab are serialized. The controllers share the profile, so a human
+  using the desktop can still race an API call on the same tab.
 - AI test generation currently targets public flows. It does not hand the persistent
   browser's cookies or logins to generated tests. Use an agent task for authenticated
   flows or a dedicated test account.
@@ -315,5 +493,11 @@ exercises the real DeepSeek-compatible agent and test-runner user on KDE.
   browser-use. They operate on the current tab and are intentionally more conservative
   than the Chromium-family agent; complex multi-tab flows may work better in Chromium,
   Chrome or Edge.
+- Page watchers poll the DOM on their interval. They are not installed extensions and
+  have no MutationObserver/background-service-worker API; use a small expression and a
+  short interval when sub-second latency matters. They do not observe anything while
+  the app, browser or watched tab is not running, and do not replay changes that
+  happened during that gap. Engine switches and service restarts reopen the managed
+  tabs from their configured URLs.
 - There is no server-side cleanup of old screenshots, videos, traces or generated code.
   The persistent `sessions/tests` area grows with use.

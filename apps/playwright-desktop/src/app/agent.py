@@ -227,24 +227,28 @@ class AgentService:
         self.store = store
         self.browser = browser
         self._queue: asyncio.Queue[str] = asyncio.Queue()
-        self._worker: asyncio.Task[Any] | None = None
-        self._current_task_id: str | None = None
-        self._current_child: asyncio.Task[Any] | None = None
+        self._workers: list[asyncio.Task[Any]] = []
+        self._children: dict[str, asyncio.Task[Any]] = {}
         self._closing = False
 
     async def start(self) -> None:
-        if self._worker is None or self._worker.done():
-            self._worker = asyncio.create_task(self._worker_loop(), name="agent-worker")
+        self._workers = [task for task in self._workers if not task.done()]
+        while len(self._workers) < self.settings.agent_max_concurrent_tasks:
+            index = len(self._workers) + 1
+            self._workers.append(
+                asyncio.create_task(self._worker_loop(), name=f"agent-worker-{index}")
+            )
 
     async def close(self) -> None:
         self._closing = True
-        if self._current_child is not None and not self._current_child.done():
-            self._current_child.cancel()
-        if self._worker is not None:
-            self._worker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._worker
-            self._worker = None
+        for child in list(self._children.values()):
+            if not child.done():
+                child.cancel()
+        for worker in self._workers:
+            worker.cancel()
+        if self._workers:
+            await asyncio.gather(*self._workers, return_exceptions=True)
+        self._workers = []
 
     async def submit(
         self,
@@ -277,13 +281,10 @@ class AgentService:
             assert row is not None
             if row.status != "running":
                 return row
-        if row.status == "running" and self._current_task_id == task_id:
-            if (
-                self._current_child is not None
-                and not self._current_child.done()
-                and self._current_child.cancelling() == 0
-            ):
-                self._current_child.cancel()
+        child = self._children.get(task_id)
+        if row.status == "running" and child is not None:
+            if not child.done() and child.cancelling() == 0:
+                child.cancel()
         updated = await self.store.get_agent_task(task_id)
         assert updated is not None
         return updated
@@ -298,16 +299,14 @@ class AgentService:
                 if not await self.store.claim_agent_task(task_id, time.time()):
                     continue
                 child = asyncio.create_task(self._execute_task(task_id), name=f"agent-task-{task_id}")
-                self._current_task_id = task_id
-                self._current_child = child
+                self._children[task_id] = child
                 try:
                     await child
                 except asyncio.CancelledError:
                     if self._closing:
                         raise
                 finally:
-                    self._current_child = None
-                    self._current_task_id = None
+                    self._children.pop(task_id, None)
             finally:
                 self._queue.task_done()
 
@@ -316,15 +315,16 @@ class AgentService:
         if row is None or row.status != "running":
             return
         try:
-            context_rows = await self.store.completed_agent_context(self.settings.agent_context_tasks)
+            context_rows = await self.store.completed_agent_context(
+                self.settings.agent_context_tasks, page_id=row.page_id
+            )
             previous = [
                 (item.input_text, (item.response or "")[: self.settings.agent_context_chars])
                 for item in context_rows
             ]
-            async with self.browser.agent_lease(task_id) as browser:
+            async with self.browser.agent_lease(task_id, page_id=row.page_id) as browser:
                 if row.page_id is not None:
                     await self.store.update_agent_task(task_id, stage="selecting_page")
-                    await browser.focus_page(row.page_id)
                 await self.store.update_agent_task(task_id, stage="running_agent")
                 result = await run_browser_task(
                     self.settings,

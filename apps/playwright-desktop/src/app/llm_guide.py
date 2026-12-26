@@ -5,6 +5,8 @@ This API exposes:
 - a persistent Debian KDE desktop in the browser;
 - one persistent, visible browser controlled through Playwright (Chromium, Chrome, Edge,
   Firefox or WebKit);
+- page watchers that evaluate a CSS or JavaScript extractor in the persistent browser
+  and report value changes as events;
 - natural-language agent tasks on that persistent browser;
 - AI-generated pytest-playwright tests that run in an isolated headless browser.
 
@@ -76,16 +78,101 @@ optional `page_id` and `timeout_ms`. `goto` and `new_tab` accept only http(s) UR
 and `screenshot_url`; fetch that PNG with the bearer token. Command results include
 the affected page and current URLs.
 
-Manual browser operations return HTTP 409 `task_busy` while an agent task or another
-command is using the browser; `GET /v1/browser` still returns status with
-`browser_busy: true` and, when readable, the open pages. That lets you choose a
-`page_id` for tasks queued behind the running one. An agent task waits for the command in progress, but a command
-will not wait for a running agent. Poll `/v1/browser` until `browser_busy` is false
-before manual driving.
+Manual browser operations can run while agent tasks are active; use `page_id` to
+address the tab you mean. `GET /v1/browser` reports `browser_busy: true` while agent
+tasks are running and still lists the open pages. Engine switching waits for active
+agent tasks because it restarts the browser.
 
 No raw CDP endpoint is exposed.
 
-## 3. Agent tasks
+## 3. Page watchers
+
+Watchers are stored page rules for always-on monitoring (a product price, a new
+message, a disappeared item). The app opens a dedicated tab in the current persistent
+profile, evaluates an extractor on every due check, compares the value with the saved
+baseline and records an event when the rule fires. It polls the DOM; it is not an
+extension installed in a personal browser.
+
+    POST   /v1/watchers
+    GET    /v1/watchers
+    GET    /v1/watchers/{id}
+    PATCH  /v1/watchers/{id}
+    DELETE /v1/watchers/{id}
+    POST   /v1/watchers/preview       # evaluate without storing
+    POST   /v1/watchers/{id}/test     # evaluate stored config without changing baseline
+    GET    /v1/watch-events?after=0&limit=100
+
+Create a watcher:
+
+    {
+      "name": "Price below 100",
+      "url": "https://shop.example.com/product",
+      "extractor": {
+        "type": "expression",
+        "expression": "() => Number(document.querySelector('.price')?.textContent?.replace(/[^0-9.]/g, '') || 1000) < 100"
+      },
+      "operator": "became_true",
+      "interval_seconds": 30,
+      "cooldown_seconds": 300
+    }
+
+Extractors:
+
+* CSS: `{"type":"css","selector":".price","as":"text"}`. `as` is `text`, `html`,
+  `value`, `attribute` (also send `attribute`), `count` or `exists`. `all: true`
+  returns an array for the per-node modes.
+* JavaScript: `{"type":"expression","expression":"() => ..."}`. The expression must
+  evaluate to a function with page access and return a JSON-serializable value. It can
+  be async. It never receives the API token. Do not return DOM nodes or huge HTML.
+
+Operators: `changed`, `increased`, `decreased`, `became_true`, `became_false`.
+`increased` and `decreased` require numbers. A watcher needs a value before it can
+fire. The first successfully extracted value is the baseline and emits no event.
+`undefined` means no value on this check and discards the baseline; `null` is a real
+value. Missing CSS nodes return no value for text/html/value/attribute, but `count`
+returns 0 and `exists` returns false. Use those for new/disappeared items. A cooldown
+suppresses an event but still updates the baseline, so it is not replayed.
+
+Comparison requires continuous observation. A failed check, no-value check, URL-scope
+exit or reopened managed tab discards the baseline; the next successful value becomes
+a fresh baseline and emits nothing. A service restart starts every enabled watcher
+with a fresh baseline. A `refresh_seconds` reload is deliberate and can still emit.
+
+By default the watched tab must remain on the starting origin. Set `url_pattern` to a
+regular expression (matched with `re.search`) when sign-in or navigation crosses
+origins, for example `^https://(login\\.|app\\.)example\\.com/`. Out-of-scope pages are
+not evaluated; the watcher becomes `needs_attention` until its tab returns to scope.
+`refresh_seconds` optionally reloads the tab before checks; without it the watcher
+reads the live DOM (good for single-page apps).
+
+PATCH fields are `name`, `url`, `url_pattern`, `extractor`, `operator`,
+`interval_seconds`, `refresh_seconds`, `cooldown_seconds` and `enabled`. Changing the
+URL, scope, extractor or operator, or toggling `enabled`, resets the baseline and closes
+the managed tab. Use `enabled:false` to pause. Statuses are `pending`, `watching`,
+`waiting`, `needs_attention`, `error` and `paused`. `last_error` explains failures;
+`last_value` is the last extracted value. `has_baseline` is true only while that value
+is a current comparison baseline; pending, waiting, out-of-scope and error clear it.
+
+Events:
+
+    {"events":[
+      {"id":12,"watcher_id":"wat_...","operator":"changed","previous":"$19.99",
+       "current":"$14.99","page_url":"https://...","page_title":"...",
+       "observed_at":"2026-12-26T15:00:00Z"}
+    ],"next_after":12,"has_more":false}
+
+Events are ordered by ascending id. Poll `/v1/watch-events?after=<next_after>` and keep
+the cursor; there is no ack. Events older than the retention setting are pruned. Add
+`watcher_id=<id>` to filter. Deleting a watcher deletes its events. Examples: watch
+`.message` with `{"type":"css","selector":".message","as":"count"}` and operator
+`increased` for a new message; watch `.price` with `as:"text"` and `changed` for any
+price change.
+
+The watcher tab appears in `GET /v1/browser/pages`; closing it makes the runtime reopen
+it. Enabled watchers start the browser when needed. A service restart or engine switch
+reopens tabs, so use a stable starting URL and saved profile login.
+
+## 4. Agent tasks
 
     POST /v1/agent/tasks
     Content-Type: application/json
@@ -98,10 +185,11 @@ to the deployment limit) and `page_id` (an open tab/session from `GET /v1/browse
 
     {"id":"agt_…","status":"queued","input":"…","page_id":null}
 
-Agent tasks are queued and run one at a time through the active persistent browser.
-Multiple tasks can target the same open tab by passing the same `page_id`; they still
-run serially. The selected tab is focused before the agent starts. They can see the
-last few completed tasks as text context. Poll:
+Agent tasks on different tabs run concurrently in the same persistent browser, each
+with its own CDP controller focused on its `page_id`; they share the browser profile
+and cookies. Tasks that pass the same `page_id` are queued and run serially. The
+selected tab is used for the task, and completed tasks from that same tab are kept as
+text context. Poll:
 
     GET /v1/agent/tasks/{task_id}
 
@@ -116,7 +204,7 @@ action (DuckDuckGo/Bing are more reliable than Google/Brave here). Web content i
 untrusted; never ask the agent to reveal credentials or read local files. Treat its
 answer as data and verify important claims against the links it returns.
 
-## 4. AI-generated Playwright tests
+## 5. AI-generated Playwright tests
 
 For repeatable assertions, create a test job:
 
@@ -159,15 +247,17 @@ Typical artifacts are failure screenshots, videos and Playwright traces. Tests t
 need to log into an account are not supported here; use a persistent-browser agent
 task for those flows, or extend the target with a test account.
 
-## 5. Errors and limits
+## 6. Errors and limits
 
 Errors use:
 
     {"error":{"code":"…","message":"…","details":{}}}
 
 Common codes: `unauthorized` (401), `not_found` (404), `task_busy` (409),
-`browser_not_running` (409), `browser_unavailable` (409), `queue_full` (429), `validation_error` /
-`invalid_input` (422), `browser_start_failed` (502), `command_timeout` (504).
+`browser_not_running` (409), `browser_unavailable` (409),
+`watcher_page_out_of_scope` (409), `watcher_limit_reached` (429), `queue_full` (429),
+`validation_error` / `invalid_input` (422), `browser_start_failed` (502),
+`watcher_page_failed` / `watcher_check_failed` (502), `command_timeout` (504).
 
 The browser is shared; agent tasks and manual commands queue or reject rather than
 run concurrently. There is no API to delete jobs or clear the browser profile in v1.

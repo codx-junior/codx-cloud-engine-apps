@@ -1,10 +1,10 @@
 {
   "format": 1,
   "id": "playwright-desktop",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "name": "Playwright Desktop",
   "category": "Dev",
-  "description": "A persistent Debian KDE desktop in the browser with Playwright, browser profiles on a session volume, an OpenAI-compatible browser agent and AI-generated Playwright tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; open the desktop embedded, queue agent tasks per tab, and download screenshots. A human can share the same browser over noVNC while the agent works on logged-in sessions. Generated tests run in an isolated unprivileged runner with failure screenshots, video and traces.",
+  "description": "A persistent Debian KDE desktop in the browser with Playwright, browser profiles on a session volume, an OpenAI-compatible browser agent, page watchers and AI-generated Playwright tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; open the desktop embedded, run agent tasks concurrently per tab, watch pages for changes and download screenshots. A human can share the same browser over noVNC while the agent works on logged-in sessions. Generated tests run in an isolated unprivileged runner with failure screenshots, video and traces.",
   "image": "debian-12",
   "port": 80,
   "defaults": {
@@ -21,6 +21,7 @@
     "kde",
     "testing",
     "automation",
+    "events",
     "ai",
     "vnc"
   ],

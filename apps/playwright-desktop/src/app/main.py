@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlalchemy.exc import OperationalError
 
 from .agent import AgentService
 from .api import public_router, router
@@ -23,10 +24,11 @@ from .db import Database, Store
 from .errors import AppError
 from .llm_guide import LLM_GUIDE
 from .testlab import TestService
+from .watchers import WatcherService
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.7.0"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
@@ -48,22 +50,61 @@ def _ensure_session_dirs(settings: Settings) -> None:
         pass
 
 
+def _quarantine_database(settings: Settings) -> None:
+    """Move an unreadable SQLite database (and its legacy WAL files) aside.
+
+    An older release created the database in WAL mode on a session volume
+    mounted over 9p. SQLite cannot use WAL shared memory there, so the service
+    failed with "disk I/O error". The database is kept next to the new one for
+    inspection; startup continues with a fresh database.
+    """
+    base = settings.data_dir / "app.sqlite3"
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    for suffix in ("", "-wal", "-shm"):
+        path = Path(f"{base}{suffix}")
+        if path.exists():
+            path.replace(Path(f"{base}.broken-{stamp}{suffix}"))
+
+
+async def _open_database(settings: Settings) -> Database:
+    database = Database(_database_url(settings))
+    try:
+        await database.start()
+        return database
+    except OperationalError as error:
+        if "disk i/o error" not in str(error).lower() or not (settings.data_dir / "app.sqlite3").exists():
+            await database.stop()
+            raise
+        await database.stop()
+        logger.warning(
+            "The database could not be opened on its storage mount; moved the old files "
+            "aside and creating a fresh database",
+            exc_info=True,
+        )
+        _quarantine_database(settings)
+    database = Database(_database_url(settings))
+    await database.start()
+    return database
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
     _ensure_session_dirs(settings)
 
-    database = Database(_database_url(settings))
+    database = await _open_database(settings)
     store = Store(database)
     browser = BrowserService(settings)
     agents = AgentService(settings, store, browser)
     tests = TestService(settings, store)
+    watchers = WatcherService(settings, store, browser)
 
     app.state.database = database
     app.state.store = store
     app.state.browser = browser
     app.state.agents = agents
     app.state.tests = tests
+    app.state.watchers = watchers
 
     autostart_task: asyncio.Task[Any] | None = None
     await database.start()
@@ -72,6 +113,7 @@ async def lifespan(app: FastAPI):
         await browser.start()
         await agents.start()
         await tests.start()
+        await watchers.start()
 
         async def _autostart_browser() -> None:
             try:
@@ -94,6 +136,7 @@ async def lifespan(app: FastAPI):
             autostart_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await autostart_task
+        await watchers.close()
         await agents.close()
         await tests.close()
         await browser.stop()

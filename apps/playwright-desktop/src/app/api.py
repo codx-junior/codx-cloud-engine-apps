@@ -13,7 +13,7 @@ from .agent import AgentService
 from .browser import BrowserService
 from .browsers import get_engine
 from .config import Settings
-from .db import AgentTaskRow, Store, TestJobRow
+from .db import AgentTaskRow, Store, TestJobRow, WatcherRow
 from .desktop import set_vnc_auth, vnc_auth_enabled
 from .errors import AppError
 from .llm_guide import LLM_GUIDE
@@ -35,8 +35,18 @@ from .schemas import (
     TestJobOut,
     VncAuthStatus,
     VncAuthUpdate,
+    WatchEventListResponse,
+    WatchEventOut,
+    WatcherCreate,
+    WatcherDeleteResponse,
+    WatcherListResponse,
+    WatcherObservationOut,
+    WatcherOut,
+    WatcherTarget,
+    WatcherUpdate,
 )
 from .testlab import TestService
+from .watchers import WatcherService
 
 public_router = APIRouter(prefix="/v1")
 router = APIRouter(prefix="/v1")
@@ -61,6 +71,10 @@ def _agents(request: Request) -> AgentService:
 
 def _tests(request: Request) -> TestService:
     return request.app.state.tests
+
+
+def _watchers(request: Request) -> WatcherService:
+    return request.app.state.watchers
 
 
 def _browser_status_out(state: dict[str, Any]) -> BrowserStatus:
@@ -158,6 +172,47 @@ def _test_out(row: TestJobRow) -> TestJobOut:
         created_at=_dt(row.created_at),  # type: ignore[arg-type]
         started_at=_dt(row.started_at),
         finished_at=_dt(row.finished_at),
+    )
+
+
+def _watcher_out(row: WatcherRow) -> WatcherOut:
+    return WatcherOut(
+        id=row.id,
+        name=row.name,
+        url=row.url,
+        url_pattern=row.url_pattern,
+        extractor=row.extractor,
+        operator=row.operator,
+        interval_seconds=row.interval_seconds,
+        refresh_seconds=row.refresh_seconds,
+        cooldown_seconds=row.cooldown_seconds,
+        enabled=bool(row.enabled),
+        status=row.status,
+        status_detail=row.status_detail,
+        last_error=row.last_error,
+        last_value=row.last_value,
+        has_baseline=bool(row.has_baseline),
+        last_page_url=row.last_page_url,
+        last_page_title=row.last_page_title,
+        last_checked_at=_dt(row.last_checked_at),
+        last_loaded_at=_dt(row.last_loaded_at),
+        last_event_at=_dt(row.last_event_at),
+        revision=row.revision,
+        created_at=_dt(row.created_at),  # type: ignore[arg-type]
+        updated_at=_dt(row.updated_at),  # type: ignore[arg-type]
+    )
+
+
+def _watch_event_out(event: dict[str, Any]) -> WatchEventOut:
+    return WatchEventOut(
+        id=event["id"],
+        watcher_id=event["watcher_id"],
+        operator=event["operator"],
+        previous=event["previous"],
+        current=event["current"],
+        page_url=event["page_url"],
+        page_title=event["page_title"],
+        observed_at=_dt(event["observed_at"]),  # type: ignore[arg-type]
     )
 
 
@@ -349,6 +404,92 @@ async def browser_command(
 ) -> BrowserCommandResponse:
     outcome = await browser.run_command(command)
     return BrowserCommandResponse(command=command.command, result=outcome.result, page=outcome.page)
+
+
+@router.post("/watchers/preview", response_model=WatcherObservationOut)
+async def preview_watcher(
+    payload: WatcherTarget,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherObservationOut:
+    return WatcherObservationOut(**await watchers.preview(payload))
+
+
+@router.post(
+    "/watchers",
+    response_model=WatcherOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_watcher(
+    payload: WatcherCreate,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherOut:
+    return _watcher_out(await watchers.create(payload))
+
+
+@router.get("/watchers", response_model=WatcherListResponse)
+async def list_watchers(
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherListResponse:
+    return WatcherListResponse(watchers=[_watcher_out(row) for row in await watchers.list()])
+
+
+@router.get("/watchers/{watcher_id}", response_model=WatcherOut)
+async def get_watcher(
+    watcher_id: str,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherOut:
+    return _watcher_out(await watchers.get(watcher_id))
+
+
+@router.patch("/watchers/{watcher_id}", response_model=WatcherOut)
+async def update_watcher(
+    watcher_id: str,
+    payload: WatcherUpdate,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherOut:
+    return _watcher_out(await watchers.update(watcher_id, payload))
+
+
+@router.delete("/watchers/{watcher_id}", response_model=WatcherDeleteResponse)
+async def delete_watcher(
+    watcher_id: str,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherDeleteResponse:
+    deleted = await watchers.delete(watcher_id)
+    return WatcherDeleteResponse(id=watcher_id, deleted=deleted)
+
+
+@router.post("/watchers/{watcher_id}/test", response_model=WatcherObservationOut)
+async def test_watcher(
+    watcher_id: str,
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+) -> WatcherObservationOut:
+    row = await watchers.require(watcher_id)
+    target = WatcherTarget(
+        url=row.url,
+        url_pattern=row.url_pattern,
+        extractor=row.extractor,
+    )
+    return WatcherObservationOut(**await watchers.preview(target))
+
+
+@router.get("/watch-events", response_model=WatchEventListResponse)
+async def list_watch_events(
+    watchers: Annotated[WatcherService, Depends(_watchers)],
+    after: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    watcher_id: Annotated[str | None, Query()] = None,
+) -> WatchEventListResponse:
+    events, next_after, has_more = await watchers.events(
+        after=after,
+        limit=limit,
+        watcher_id=watcher_id,
+    )
+    return WatchEventListResponse(
+        events=[_watch_event_out(event) for event in events],
+        next_after=next_after,
+        has_more=has_more,
+    )
 
 
 @router.post("/agent/tasks", response_model=AgentTaskOut, status_code=status.HTTP_202_ACCEPTED)

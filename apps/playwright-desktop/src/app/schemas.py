@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class StrictModel(BaseModel):
@@ -309,3 +311,214 @@ COMMAND_NAMES = [
     "screenshot",
     "read_page",
 ]
+
+
+def _watcher_url(value: str) -> str:
+    text = value.strip()
+    try:
+        parsed = urlsplit(text)
+    except ValueError as exc:
+        raise ValueError(f"Invalid URL: {exc}") from None
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("Watcher URLs must use http:// or https://")
+    if not parsed.hostname:
+        raise ValueError("The watcher URL has no hostname")
+    if parsed.username or parsed.password:
+        raise ValueError("Watcher URLs with embedded credentials are not allowed")
+    return text
+
+
+def _watcher_pattern(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        re.compile(text)
+    except re.error as exc:
+        raise ValueError(f"url_pattern is not a valid regular expression: {exc}") from None
+    return text
+
+
+class CssExtractor(StrictModel):
+    type: Literal["css"]
+    selector: str = Field(min_length=1, max_length=2_000)
+    as_: Literal["text", "html", "value", "attribute", "count", "exists"] = Field(
+        default="text", alias="as"
+    )
+    attribute: str | None = Field(default=None, min_length=1, max_length=200)
+    all: bool = False
+
+    @model_validator(mode="after")
+    def _attribute_required(self) -> "CssExtractor":
+        if self.as_ == "attribute" and not self.attribute:
+            raise ValueError("attribute is required when as is 'attribute'")
+        return self
+
+
+class ExpressionExtractor(StrictModel):
+    type: Literal["expression"]
+    expression: str = Field(min_length=1, max_length=8_000)
+
+    @field_validator("expression")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("expression must not be blank")
+        return value
+
+
+WatcherExtractor = Annotated[
+    CssExtractor | ExpressionExtractor,
+    Field(discriminator="type"),
+]
+WatcherOperator = Literal[
+    "changed",
+    "increased",
+    "decreased",
+    "became_true",
+    "became_false",
+]
+
+
+class WatcherTarget(StrictModel):
+    url: str = Field(min_length=1, max_length=8_192)
+    url_pattern: str | None = Field(default=None, max_length=512)
+    extractor: WatcherExtractor
+
+    @field_validator("url")
+    @classmethod
+    def _url_allowed(cls, value: str) -> str:
+        return _watcher_url(value)
+
+    @field_validator("url_pattern")
+    @classmethod
+    def _valid_pattern(cls, value: str | None) -> str | None:
+        return _watcher_pattern(value)
+
+
+class WatcherCreate(WatcherTarget):
+    name: str = Field(min_length=1, max_length=120)
+    operator: WatcherOperator = "changed"
+    interval_seconds: float = Field(default=30, ge=1, le=3_600)
+    refresh_seconds: float | None = Field(default=None, ge=5, le=86_400)
+    cooldown_seconds: float = Field(default=0, ge=0, le=604_800)
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        text = " ".join(value.split())
+        if not text:
+            raise ValueError("name must not be blank")
+        return text
+
+
+class WatcherUpdate(StrictModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    url: str | None = Field(default=None, min_length=1, max_length=8_192)
+    url_pattern: str | None = Field(default=None, max_length=512)
+    extractor: WatcherExtractor | None = None
+    operator: WatcherOperator | None = None
+    interval_seconds: float | None = Field(default=None, ge=1, le=3_600)
+    refresh_seconds: float | None = Field(default=None, ge=5, le=86_400)
+    cooldown_seconds: float | None = Field(default=None, ge=0, le=604_800)
+    enabled: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = " ".join(value.split())
+        if not text:
+            raise ValueError("name must not be blank")
+        return text
+
+    @field_validator("url")
+    @classmethod
+    def _url_allowed(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _watcher_url(value)
+
+    @field_validator("url_pattern")
+    @classmethod
+    def _valid_pattern(cls, value: str | None) -> str | None:
+        return _watcher_pattern(value)
+
+    @model_validator(mode="after")
+    def _required_fields_not_null(self) -> "WatcherUpdate":
+        for field in (
+            "name",
+            "url",
+            "extractor",
+            "operator",
+            "interval_seconds",
+            "cooldown_seconds",
+            "enabled",
+        ):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
+class WatcherOut(BaseModel):
+    id: str
+    name: str
+    url: str
+    url_pattern: str | None
+    extractor: WatcherExtractor
+    operator: WatcherOperator
+    interval_seconds: float
+    refresh_seconds: float | None
+    cooldown_seconds: float
+    enabled: bool
+    status: str
+    status_detail: str | None
+    last_error: str | None
+    last_value: Any
+    has_baseline: bool
+    last_page_url: str | None
+    last_page_title: str | None
+    last_checked_at: datetime | None
+    last_loaded_at: datetime | None
+    last_event_at: datetime | None
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class WatcherListResponse(BaseModel):
+    watchers: list[WatcherOut]
+
+
+class WatcherDeleteResponse(BaseModel):
+    id: str
+    deleted: bool
+
+
+class WatcherObservationOut(BaseModel):
+    page_url: str
+    page_title: str
+    available: bool
+    value: Any
+    error: str | None
+
+
+class WatchEventOut(BaseModel):
+    id: int
+    watcher_id: str
+    operator: WatcherOperator
+    previous: Any
+    current: Any
+    page_url: str
+    page_title: str
+    observed_at: datetime
+
+
+class WatchEventListResponse(BaseModel):
+    events: list[WatchEventOut]
+    next_after: int
+    has_more: bool

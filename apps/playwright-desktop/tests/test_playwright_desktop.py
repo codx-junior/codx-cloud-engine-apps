@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import http.server
+import json
+import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -54,6 +56,42 @@ async def _wait_terminal(client: httpx.AsyncClient, path: str, statuses: set[str
     raise AssertionError(f"{path} did not reach {statuses}: {data}")
 
 
+async def _wait_watcher_status(
+    client: httpx.AsyncClient,
+    watcher_id: str,
+    statuses: set[str],
+    timeout: float = 20,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    data: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        response = await client.get(f"/v1/watchers/{watcher_id}", headers=AUTH)
+        response.raise_for_status()
+        data = response.json()
+        if data["status"] in statuses:
+            return data
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"Watcher {watcher_id} did not reach {statuses}: {data}")
+
+
+async def _wait_watch_events(
+    client: httpx.AsyncClient,
+    minimum: int,
+    *,
+    timeout: float = 20,
+) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + timeout
+    events: list[dict[str, Any]] = []
+    while time.monotonic() < deadline:
+        response = await client.get("/v1/watch-events?after=0&limit=100", headers=AUTH)
+        response.raise_for_status()
+        events = response.json()["events"]
+        if len(events) >= minimum:
+            return events
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"Expected at least {minimum} watch event(s), got {events}")
+
+
 class _SiteHandler(http.server.BaseHTTPRequestHandler):
     html = """<!doctype html>
 <html><head><title>PW Test Page</title></head><body>
@@ -63,9 +101,49 @@ class _SiteHandler(http.server.BaseHTTPRequestHandler):
 <div id="out">idle</div>
 <a href="https://example.com/">Example</a>
 </body></html>"""
+    watch_price = "$19.99"
+    watch_messages = 0
 
     def do_GET(self) -> None:  # noqa: N802
-        body = self.html.encode()
+        path = self.path.split("?", 1)[0]
+        if path == "/watch-state":
+            body = json.dumps(
+                {"price": type(self).watch_price, "messages": type(self).watch_messages}
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/watch":
+            messages = "".join(
+                f'<li class="message">Message {index}</li>'
+                for index in range(1, type(self).watch_messages + 1)
+            )
+            html = (
+                "<!doctype html><html><head><title>Watch Page</title></head><body>"
+                f'<div class="price">{type(self).watch_price}</div>'
+                f'<ul class="messages">{messages}</ul>'
+                "<script>"
+                "setInterval(async () => {"
+                "  const state = await (await fetch('/watch-state')).json();"
+                "  document.querySelector('.price').textContent = state.price;"
+                "  const list = document.querySelector('.messages');"
+                "  list.innerHTML = '';"
+                "  for (let i = 1; i <= state.messages; i += 1) {"
+                "    const item = document.createElement('li');"
+                "    item.className = 'message';"
+                "    item.textContent = 'Message ' + i;"
+                "    list.appendChild(item);"
+                "  }"
+                "}, 100);"
+                "</script>"
+                "</body></html>"
+            )
+        else:
+            html = self.html
+        body = html.encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -111,10 +189,53 @@ def test_extract_python_code_strips_deepseek_dsml():
     assert "｜" not in code
 
 
+def test_database_uses_rollback_journal_for_shared_volumes(tmp_path: Path):
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            async with app.state.database.engine.connect() as connection:
+                result = await connection.exec_driver_sql("PRAGMA journal_mode")
+                assert result.scalar() == "delete"
+
+    asyncio.run(scenario())
+
+
+def test_legacy_wal_database_is_migrated_without_losing_data(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    database_path = data_dir / "app.sqlite3"
+    connection = sqlite3.connect(database_path)
+    try:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        connection.execute("CREATE TABLE marker (id INTEGER)")
+        connection.execute("INSERT INTO marker VALUES (1)")
+        connection.commit()
+    finally:
+        connection.close()
+
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            async with app.state.database.engine.connect() as connection:
+                result = await connection.exec_driver_sql("PRAGMA journal_mode")
+                assert result.scalar() == "delete"
+                rows = await connection.exec_driver_sql("SELECT count(*) FROM marker")
+                assert rows.scalar() == 1
+
+    asyncio.run(scenario())
+
+
 def test_public_surface_and_auth(tmp_path: Path):
     async def scenario() -> None:
         app = create_app(_settings(tmp_path))
         async with app.router.lifespan_context(app):
+            async with app.state.database.engine.connect() as connection:
+                event_schema = (
+                    await connection.exec_driver_sql(
+                        "SELECT sql FROM sqlite_master WHERE type='table' AND name='watcher_events'"
+                    )
+                ).scalar()
+                assert "AUTOINCREMENT" in str(event_schema).upper()
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 assert (await client.get("/healthz")).json()["status"] == "ok"
@@ -470,7 +591,7 @@ def test_agent_task_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         )
 
     @asynccontextmanager
-    async def fake_lease(self: BrowserService, task_id: str):
+    async def fake_lease(self: BrowserService, task_id: str, page_id: int | None = None):
         yield None
 
     import app.agent as agent_module
@@ -498,11 +619,7 @@ def test_agent_task_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_agent_task_page_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    focus_calls: list[int] = []
-
-    class FakeBrowser:
-        async def focus_page(self, page_id: int) -> None:
-            focus_calls.append(page_id)
+    lease_pages: list[int | None] = []
 
     async def fake_run(
         settings: Settings,
@@ -517,8 +634,9 @@ def test_agent_task_page_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         return AgentResult(status="completed", response="Agent reply", steps=1)
 
     @asynccontextmanager
-    async def fake_lease(self: BrowserService, task_id: str):
-        yield FakeBrowser()
+    async def fake_lease(self: BrowserService, task_id: str, page_id: int | None = None):
+        lease_pages.append(page_id)
+        yield None
 
     import app.agent as agent_module
 
@@ -540,7 +658,116 @@ def test_agent_task_page_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                 task = await _wait_terminal(client, f"/v1/agent/tasks/{created.json()['id']}", {"completed", "failed"})
                 assert task["status"] == "completed", task
                 assert task["page_id"] == 7
-                assert focus_calls == [7]
+                assert lease_pages == [7]
+
+    asyncio.run(scenario())
+
+
+def test_agent_tasks_on_different_tabs_run_concurrently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    started: list[str] = []
+    both_started: asyncio.Event | None = None
+
+    async def fake_run(
+        settings: Settings,
+        browser: Any,
+        *,
+        task_id: str,
+        input_text: str,
+        previous: list[tuple[str, str]],
+        max_steps: int,
+        timeout_seconds: float,
+    ) -> AgentResult:
+        assert both_started is not None
+        started.append(task_id)
+        if len(started) >= 2:
+            both_started.set()
+        try:
+            await asyncio.wait_for(both_started.wait(), timeout=3)
+        except asyncio.TimeoutError:
+            return AgentResult(
+                status="failed",
+                response=None,
+                error="The second tab did not start in parallel.",
+                steps=1,
+            )
+        return AgentResult(status="completed", response="Agent reply", steps=1)
+
+    @asynccontextmanager
+    async def fake_lease(self: BrowserService, task_id: str, page_id: int | None = None):
+        yield None
+
+    import app.agent as agent_module
+
+    monkeypatch.setattr(agent_module, "run_browser_task", fake_run)
+    monkeypatch.setattr(BrowserService, "agent_lease", fake_lease)
+
+    async def scenario() -> None:
+        nonlocal both_started
+        both_started = asyncio.Event()
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                first = await client.post(
+                    "/v1/agent/tasks",
+                    headers=AUTH,
+                    json={"input": "Work in tab one.", "page_id": 1},
+                )
+                second = await client.post(
+                    "/v1/agent/tasks",
+                    headers=AUTH,
+                    json={"input": "Work in tab two.", "page_id": 2},
+                )
+                assert first.status_code == 202, first.text
+                assert second.status_code == 202, second.text
+                for created in (first, second):
+                    task = await _wait_terminal(
+                        client,
+                        f"/v1/agent/tasks/{created.json()['id']}",
+                        {"completed", "failed"},
+                    )
+                    assert task["status"] == "completed", task
+                assert len(started) == 2
+
+    asyncio.run(scenario())
+
+
+def test_agent_leases_for_different_tabs_use_dedicated_sessions(tmp_path: Path):
+    opened: list[str] = []
+    closed: list[str] = []
+
+    class FakeSession:
+        def __init__(self, target_id: str) -> None:
+            self.target_id = target_id
+
+        async def stop(self) -> None:
+            closed.append(self.target_id)
+
+    class FakePersistentBrowser:
+        alive = True
+        supports_browser_use = True
+
+        async def agent_target(self, page_id: int) -> tuple[str, str]:
+            return f"page-{page_id}", f"target-{page_id}"
+
+        async def new_agent_session(self, target_id: str) -> FakeSession:
+            opened.append(target_id)
+            return FakeSession(target_id)
+
+    async def scenario() -> None:
+        service = BrowserService(_settings(tmp_path))
+        service._browser = FakePersistentBrowser()  # type: ignore[assignment]
+        async with service.agent_lease("task-1", page_id=1) as first:
+            async with service.agent_lease("task-2", page_id=2) as second:
+                assert first.session.target_id == "target-1"
+                assert second.session.target_id == "target-2"
+                assert first.session is not second.session
+                assert service.active_agent_tasks == {"task-1", "task-2"}
+        assert opened == ["target-1", "target-2"]
+        assert sorted(closed) == ["target-1", "target-2"]
+        assert service.active_agent_tasks == set()
 
     asyncio.run(scenario())
 
@@ -560,7 +787,7 @@ def test_agent_task_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return AgentResult(status="completed", response="too late")
 
     @asynccontextmanager
-    async def fake_lease(self: BrowserService, task_id: str):
+    async def fake_lease(self: BrowserService, task_id: str, page_id: int | None = None):
         yield None
 
     import app.agent as agent_module
@@ -592,5 +819,385 @@ def test_agent_task_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 assert cancelled.status_code == 200
                 task = await _wait_terminal(client, f"/v1/agent/tasks/{task_id}", {"cancelled", "completed", "failed"})
                 assert task["status"] == "cancelled", task
+
+    asyncio.run(scenario())
+
+
+def test_watcher_logic():
+    from app.watchers import build_extractor_script, operator_triggers, parse_probe, url_allowed
+
+    assert url_allowed("https://shop.test/item?id=1", None, "https://shop.test/checkout")
+    assert not url_allowed("https://shop.test/item", None, "https://login.shop.test/")
+    assert url_allowed(
+        "https://shop.test/item",
+        r"^https://login\.shop\.test/",
+        "https://login.shop.test/start",
+    )
+    assert not url_allowed(
+        "https://shop.test/item",
+        r"^https://login\.shop\.test/",
+        "https://shop.test/item",
+    )
+
+    assert operator_triggers("changed", "$19.99", "$14.99")
+    assert not operator_triggers("changed", "$19.99", "$19.99")
+    assert operator_triggers("increased", 2, 3)
+    assert not operator_triggers("increased", 3, 3)
+    assert operator_triggers("decreased", 3.5, 2)
+    assert operator_triggers("became_true", False, 1)
+    assert not operator_triggers("became_true", True, True)
+    assert operator_triggers("became_false", True, False)
+    assert not operator_triggers("became_false", False, False)
+    assert operator_triggers("changed", True, 1)
+    with pytest.raises(ValueError):
+        operator_triggers("increased", "2", "3")
+
+    parsed = parse_probe({"available": True, "value": {"price": 14.99}})
+    assert parsed["available"] is True
+    assert parsed["value"] == {"price": 14.99}
+    assert parse_probe({"available": False})["error"] is None
+    assert "Invalid CSS selector" in parse_probe(
+        {"available": False, "error": "Invalid CSS selector: bad"}
+    )["error"]
+    assert parse_probe({"available": True, "value": float("nan")})["error"]
+
+    script = build_extractor_script(
+        {"type": "css", "selector": ".price", "as": "text", "all": False}
+    )
+    assert ".price" in script
+    expression = build_extractor_script(
+        {"type": "expression", "expression": "() => document.querySelector('.price')?.textContent"}
+    )
+    assert "document.querySelector" in expression
+
+
+def test_watcher_baseline_is_discarded_after_gaps(tmp_path: Path):
+    from app.db import Database, Store
+    from app.errors import AppError
+    from app.watchers import WatcherService
+
+    class FakeBrowser:
+        def __init__(self) -> None:
+            self.created = True
+            self.value: Any = "$10"
+            self.fail = False
+
+        async def watcher_page_status(self, _key: str, url: str) -> dict[str, Any]:
+            created = self.created
+            self.created = False
+            return {"page_url": url, "page_title": "Watch Page", "created": created}
+
+        async def watcher_page_eval(
+            self,
+            _key: str,
+            url: str,
+            _script: str,
+            *,
+            reload: bool = False,
+            timeout_seconds: float = 15,
+        ) -> dict[str, Any]:
+            if self.fail:
+                raise AppError("watcher_check_failed", "boom", status_code=502)
+            return {
+                "page_url": url,
+                "page_title": "Watch Page",
+                "created": False,
+                "reloaded": reload,
+                "result": {"available": True, "value": self.value},
+            }
+
+        async def close_watcher_page(self, _key: str) -> None:
+            return None
+
+    async def scenario() -> None:
+        settings = _settings(tmp_path)
+        database = Database(f"sqlite+aiosqlite:///{tmp_path / 'watchers.sqlite3'}")
+        await database.start()
+        store = Store(database)
+        fake = FakeBrowser()
+        service = WatcherService(settings, store, fake)
+        row = await store.create_watcher(
+            now=time.time(),
+            name="Price",
+            url="https://shop.test/item",
+            url_pattern=None,
+            extractor={"type": "css", "selector": ".price", "as": "text", "all": False},
+            operator="changed",
+            interval_seconds=3_600,
+            refresh_seconds=None,
+            cooldown_seconds=0,
+            enabled=True,
+            status="pending",
+            status_detail="Waiting.",
+        )
+        try:
+            async def check() -> Any:
+                current = await store.get_watcher(row.id)
+                assert current is not None
+                await service._check_locked(current)  # noqa: SLF001
+                return await store.get_watcher(row.id)
+
+            async def event_count() -> int:
+                return len(await store.list_watcher_events(after=0, limit=100))
+
+            first = await check()
+            assert first.status == "watching"
+            assert first.has_baseline is True
+            assert first.last_value == "$10"
+            assert await event_count() == 0
+
+            fake.value = "$9"
+            changed = await check()
+            assert changed.has_baseline is True
+            assert await event_count() == 1
+            events = await store.list_watcher_events(after=0, limit=100)
+            assert events[0].previous == "$10"
+            assert events[0].current == "$9"
+
+            fake.fail = True
+            failed = await check()
+            assert failed.status == "error"
+            assert failed.has_baseline is False
+            assert "boom" in (failed.last_error or "")
+            assert await event_count() == 1
+
+            fake.fail = False
+            fake.value = "$8"
+            recovered = await check()
+            assert recovered.status == "watching"
+            assert recovered.has_baseline is True
+            assert recovered.last_value == "$8"
+            assert await event_count() == 1
+
+            fake.created = True
+            fake.value = "$7"
+            reopened = await check()
+            assert reopened.status == "watching"
+            assert reopened.has_baseline is True
+            assert reopened.last_value == "$7"
+            assert await event_count() == 1
+
+            fake.value = "$6"
+            after_reopen = await check()
+            assert after_reopen.has_baseline is True
+            assert await event_count() == 2
+            latest = (await store.list_watcher_events(after=0, limit=100))[-1]
+            assert latest.previous == "$7"
+            assert latest.current == "$6"
+
+            await store.reset_enabled_watchers_after_restart(time.time())
+            restarted = await store.get_watcher(row.id)
+            assert restarted is not None
+            assert restarted.status == "pending"
+            assert restarted.has_baseline is False
+            assert restarted.last_value is None
+        finally:
+            await database.stop()
+
+    asyncio.run(scenario())
+
+
+def test_watcher_validation_and_crud(tmp_path: Path):
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                payload: dict[str, Any] = {
+                    "name": "Price watch",
+                    "url": "https://example.com/product",
+                    "extractor": {"type": "css", "selector": ".price", "as": "text"},
+                    "operator": "changed",
+                    "interval_seconds": 30,
+                    "enabled": False,
+                }
+                for invalid in (
+                    {**payload, "url": "file:///etc/passwd"},
+                    {**payload, "url_pattern": "("},
+                    {**payload, "operator": "exploded"},
+                    {
+                        **payload,
+                        "extractor": {"type": "css", "selector": ".price", "as": "attribute"},
+                    },
+                    {**payload, "interval_seconds": 0},
+                ):
+                    response = await client.post("/v1/watchers", headers=AUTH, json=invalid)
+                    assert response.status_code == 422, response.text
+                    assert response.json()["error"]["code"] == "validation_error"
+
+                created = await client.post("/v1/watchers", headers=AUTH, json=payload)
+                assert created.status_code == 201, created.text
+                watcher = created.json()
+                watcher_id = watcher["id"]
+                assert watcher["status"] == "paused"
+                assert watcher["enabled"] is False
+                assert watcher["has_baseline"] is False
+                assert watcher["revision"] == 1
+                assert watcher["extractor"]["as"] == "text"
+
+                listed = await client.get("/v1/watchers", headers=AUTH)
+                assert listed.status_code == 200
+                assert [row["id"] for row in listed.json()["watchers"]] == [watcher_id]
+
+                renamed = await client.patch(
+                    f"/v1/watchers/{watcher_id}",
+                    headers=AUTH,
+                    json={"name": "Price watch 2", "interval_seconds": 60},
+                )
+                assert renamed.status_code == 200, renamed.text
+                assert renamed.json()["name"] == "Price watch 2"
+                assert renamed.json()["revision"] == 2
+                assert renamed.json()["status"] == "paused"
+
+                scoped = await client.patch(
+                    f"/v1/watchers/{watcher_id}",
+                    headers=AUTH,
+                    json={"url_pattern": r"^https://example\.com/product"},
+                )
+                assert scoped.status_code == 200, scoped.text
+                assert scoped.json()["revision"] == 3
+                assert scoped.json()["url_pattern"] == r"^https://example\.com/product"
+
+                expression = await client.patch(
+                    f"/v1/watchers/{watcher_id}",
+                    headers=AUTH,
+                    json={
+                        "extractor": {
+                            "type": "expression",
+                            "expression": "() => document.title",
+                        }
+                    },
+                )
+                assert expression.status_code == 200, expression.text
+                assert expression.json()["revision"] == 4
+                assert expression.json()["extractor"]["type"] == "expression"
+                assert expression.json()["extractor"]["expression"] == "() => document.title"
+
+                null_name = await client.patch(
+                    f"/v1/watchers/{watcher_id}",
+                    headers=AUTH,
+                    json={"name": None},
+                )
+                assert null_name.status_code == 422
+
+                missing = await client.get("/v1/watchers/wat_missing", headers=AUTH)
+                assert missing.status_code == 404
+                missing_events = await client.get(
+                    "/v1/watch-events?watcher_id=wat_missing",
+                    headers=AUTH,
+                )
+                assert missing_events.status_code == 404
+
+                deleted = await client.delete(f"/v1/watchers/{watcher_id}", headers=AUTH)
+                assert deleted.status_code == 200
+                assert deleted.json() == {"id": watcher_id, "deleted": True}
+                assert (await client.get(f"/v1/watchers/{watcher_id}", headers=AUTH)).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_watchers_detect_page_changes(tmp_path: Path, site_url: str):
+    _SiteHandler.watch_price = "$19.99"
+    _SiteHandler.watch_messages = 0
+    url = site_url + "watch"
+
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                target = {
+                    "url": url,
+                    "extractor": {"type": "css", "selector": ".price", "as": "text"},
+                }
+                preview = await client.post("/v1/watchers/preview", headers=AUTH, json=target)
+                assert preview.status_code == 200, preview.text
+                assert preview.json()["available"] is True
+                assert preview.json()["value"] == "$19.99"
+
+                price = await client.post(
+                    "/v1/watchers",
+                    headers=AUTH,
+                    json={
+                        "name": "Price drop",
+                        "url": url,
+                        "extractor": {"type": "css", "selector": ".price", "as": "text"},
+                        "operator": "changed",
+                        "interval_seconds": 1,
+                        "enabled": True,
+                    },
+                )
+                assert price.status_code == 201, price.text
+                price_id = price.json()["id"]
+
+                messages = await client.post(
+                    "/v1/watchers",
+                    headers=AUTH,
+                    json={
+                        "name": "New message",
+                        "url": url,
+                        "extractor": {"type": "css", "selector": ".message", "as": "count"},
+                        "operator": "increased",
+                        "interval_seconds": 1,
+                        "enabled": True,
+                    },
+                )
+                assert messages.status_code == 201, messages.text
+                message_id = messages.json()["id"]
+
+                for watcher_id in (price_id, message_id):
+                    ready = await _wait_watcher_status(client, watcher_id, {"watching"})
+                    assert ready["has_baseline"] is True
+
+                initial = await client.get("/v1/watch-events?after=0&limit=100", headers=AUTH)
+                assert initial.status_code == 200
+                assert initial.json()["events"] == []
+
+                tested = await client.post(f"/v1/watchers/{price_id}/test", headers=AUTH)
+                assert tested.status_code == 200, tested.text
+                assert tested.json()["value"] == "$19.99"
+
+                _SiteHandler.watch_price = "$14.99"
+                _SiteHandler.watch_messages = 2
+                events = await _wait_watch_events(client, 2)
+                by_watcher = {event["watcher_id"]: event for event in events}
+                price_event = by_watcher[price_id]
+                assert price_event["operator"] == "changed"
+                assert price_event["previous"] == "$19.99"
+                assert price_event["current"] == "$14.99"
+                assert price_event["page_url"] == url
+                message_event = by_watcher[message_id]
+                assert message_event["operator"] == "increased"
+                assert message_event["previous"] == 0
+                assert message_event["current"] == 2
+
+                first_page = await client.get("/v1/watch-events?after=0&limit=1", headers=AUTH)
+                assert first_page.status_code == 200
+                page_data = first_page.json()
+                assert len(page_data["events"]) == 1
+                assert page_data["has_more"] is True
+                first_id = page_data["events"][0]["id"]
+                assert page_data["next_after"] == first_id
+                second_page = await client.get(
+                    f"/v1/watch-events?after={first_id}&limit=100",
+                    headers=AUTH,
+                )
+                assert all(event["id"] > first_id for event in second_page.json()["events"])
+
+                filtered = await client.get(
+                    f"/v1/watch-events?after=0&watcher_id={price_id}",
+                    headers=AUTH,
+                )
+                assert {event["watcher_id"] for event in filtered.json()["events"]} == {price_id}
+
+                paused = await client.patch(
+                    f"/v1/watchers/{price_id}",
+                    headers=AUTH,
+                    json={"enabled": False},
+                )
+                assert paused.status_code == 200, paused.text
+                assert paused.json()["enabled"] is False
+                assert paused.json()["status"] == "paused"
+                assert paused.json()["has_baseline"] is False
 
     asyncio.run(scenario())

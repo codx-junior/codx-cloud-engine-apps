@@ -543,6 +543,9 @@ Environment=DISPLAY=:1
 Environment=XAUTHORITY=/var/lib/cj-playwright-desktop/data/xauthority
 Environment=XDG_RUNTIME_DIR=/var/lib/cj-playwright-desktop/data/run
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/cj-playwright-desktop/ms-playwright
+# The session volume is a 9p share, where dconf's shared-memory backend fails
+# to mmap and aborts Chromium on launch. Keep GSettings in memory instead.
+Environment=GSETTINGS_BACKEND=memory
 EnvironmentFile=/etc/cj-playwright-desktop/app.env
 ExecStartPre=/usr/bin/timeout 30 /bin/sh -c 'until [ -S /tmp/.X11-unix/X1 ]; do sleep 1; done'
 ExecStart=/opt/cj-playwright-desktop/venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000

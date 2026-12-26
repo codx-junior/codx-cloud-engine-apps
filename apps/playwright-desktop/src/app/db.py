@@ -3,7 +3,20 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from sqlalchemy import JSON, Float, Index, Integer, String, Text, event, inspect, select, update
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    delete,
+    event,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -59,6 +72,56 @@ class TestJobRow(Base):
     __table_args__ = (Index("ix_test_jobs_status", "status"),)
 
 
+class WatcherRow(Base):
+    __tablename__ = "watchers"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    url_pattern: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    extractor: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    operator: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    refresh_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cooldown_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    status_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    has_baseline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_page_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_page_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_checked_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_loaded_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_event_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+    __table_args__ = (Index("ix_watchers_enabled", "enabled"),)
+
+
+class WatcherEventRow(Base):
+    __tablename__ = "watcher_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    watcher_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    operator: Mapped[str] = mapped_column(String(32), nullable=False)
+    previous: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    current: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    page_url: Mapped[str] = mapped_column(Text, nullable=False)
+    page_title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    observed_at: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+    __table_args__ = (
+        Index("ix_watcher_events_watcher", "watcher_id"),
+        Index("ix_watcher_events_created", "created_at"),
+        {"sqlite_autoincrement": True},
+    )
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.engine = create_async_engine(url, pool_pre_ping=True)
@@ -67,7 +130,17 @@ class Database:
         @event.listens_for(self.engine.sync_engine, "connect")
         def _sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
-            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            # The data directory can be a 9p volume mapped by the cloud
+            # engine. SQLite's WAL mode requires shared-memory mmap support
+            # that 9p does not provide, so writes fail with "disk I/O error".
+            # The rollback journal works on both a local disk and the mapped
+            # session volume; only change the mode when it is not DELETE yet.
+            cursor.execute("PRAGMA journal_mode")
+            row = cursor.fetchone()
+            mode = str(row[0] if row else "").lower()
+            if mode != "delete":
+                cursor.execute("PRAGMA journal_mode=DELETE")
             cursor.close()
 
     async def start(self) -> None:
@@ -185,17 +258,23 @@ class Store:
             finished_at=now,
         )
 
-    async def completed_agent_context(self, limit: int) -> list[AgentTaskRow]:
+    async def completed_agent_context(
+        self, limit: int, page_id: int | None = None
+    ) -> list[AgentTaskRow]:
         if limit <= 0:
             return []
         async with self.db.sessions() as session:
+            query = select(AgentTaskRow).where(
+                AgentTaskRow.status == "completed", AgentTaskRow.response.is_not(None)
+            )
+            if page_id is not None:
+                query = query.where(AgentTaskRow.page_id == page_id)
             rows = list(
                 (
                     await session.execute(
-                        select(AgentTaskRow)
-                        .where(AgentTaskRow.status == "completed", AgentTaskRow.response.is_not(None))
-                        .order_by(AgentTaskRow.finished_at.desc(), AgentTaskRow.id.desc())
-                        .limit(limit)
+                        query.order_by(
+                            AgentTaskRow.finished_at.desc(), AgentTaskRow.id.desc()
+                        ).limit(limit)
                     )
                 ).scalars()
             )
@@ -349,3 +428,196 @@ class Store:
                 row.stage = "finished"
                 row.error = "Interrupted by a service restart; submit a new test job."
                 row.finished_at = now
+
+    # ------------------------------------------------------------------
+    # Page watchers
+    # ------------------------------------------------------------------
+    _WATCHER_CONFIG_FIELDS = {
+        "name",
+        "url",
+        "url_pattern",
+        "extractor",
+        "operator",
+        "interval_seconds",
+        "refresh_seconds",
+        "cooldown_seconds",
+        "enabled",
+    }
+    _WATCHER_STATE_FIELDS = {
+        "status",
+        "status_detail",
+        "last_error",
+        "last_value",
+        "has_baseline",
+        "last_page_url",
+        "last_page_title",
+        "last_checked_at",
+        "last_loaded_at",
+        "last_event_at",
+    }
+
+    async def create_watcher(self, *, now: float, **fields: Any) -> WatcherRow:
+        row = WatcherRow(
+            id=new_id("wat"),
+            name=fields["name"],
+            url=fields["url"],
+            url_pattern=fields.get("url_pattern"),
+            extractor=fields["extractor"],
+            operator=fields["operator"],
+            interval_seconds=fields["interval_seconds"],
+            refresh_seconds=fields.get("refresh_seconds"),
+            cooldown_seconds=fields["cooldown_seconds"],
+            enabled=fields["enabled"],
+            status=fields["status"],
+            status_detail=fields.get("status_detail"),
+            last_value=None,
+            has_baseline=False,
+            revision=1,
+            created_at=now,
+            updated_at=now,
+        )
+        async with self.db.sessions() as session, session.begin():
+            session.add(row)
+        return row
+
+    async def get_watcher(self, watcher_id: str) -> WatcherRow | None:
+        async with self.db.sessions() as session:
+            return await session.get(WatcherRow, watcher_id)
+
+    async def list_watchers(self, *, enabled: bool | None = None) -> list[WatcherRow]:
+        query = select(WatcherRow)
+        if enabled is not None:
+            query = query.where(WatcherRow.enabled.is_(enabled))
+        async with self.db.sessions() as session:
+            return list(
+                (
+                    await session.execute(
+                        query.order_by(WatcherRow.created_at.asc(), WatcherRow.id.asc())
+                    )
+                ).scalars()
+            )
+
+    async def count_watchers(self) -> int:
+        async with self.db.sessions() as session:
+            ids = (await session.execute(select(WatcherRow.id))).scalars().all()
+            return len(ids)
+
+    async def reset_enabled_watchers_after_restart(self, now: float) -> None:
+        """Discard baselines after a service restart so changes during downtime
+        are not reported as if they were just observed."""
+
+        async with self.db.sessions() as session, session.begin():
+            await session.execute(
+                update(WatcherRow)
+                .where(WatcherRow.enabled.is_(True))
+                .values(
+                    status="pending",
+                    status_detail="Waiting for the first check after a service restart.",
+                    last_error=None,
+                    has_baseline=False,
+                    last_value=None,
+                    last_checked_at=None,
+                    last_loaded_at=None,
+                    last_page_url=None,
+                    last_page_title=None,
+                    updated_at=now,
+                )
+            )
+
+    async def update_watcher(
+        self,
+        watcher_id: str,
+        *,
+        now: float,
+        **fields: Any,
+    ) -> WatcherRow | None:
+        values = {
+            key: value
+            for key, value in fields.items()
+            if key in self._WATCHER_CONFIG_FIELDS or key in self._WATCHER_STATE_FIELDS
+        }
+        values["updated_at"] = now
+        values["revision"] = WatcherRow.revision + 1
+        async with self.db.sessions() as session, session.begin():
+            result = await session.execute(
+                update(WatcherRow).where(WatcherRow.id == watcher_id).values(**values)
+            )
+            if result.rowcount != 1:
+                return None
+            row = await session.get(WatcherRow, watcher_id)
+        return row
+
+    async def delete_watcher(self, watcher_id: str) -> bool:
+        async with self.db.sessions() as session, session.begin():
+            await session.execute(
+                delete(WatcherEventRow).where(WatcherEventRow.watcher_id == watcher_id)
+            )
+            result = await session.execute(
+                delete(WatcherRow).where(WatcherRow.id == watcher_id)
+            )
+            return result.rowcount == 1
+
+    async def save_watcher_check(
+        self,
+        watcher_id: str,
+        revision: int,
+        *,
+        fields: dict[str, Any],
+        event: dict[str, Any] | None = None,
+    ) -> WatcherRow | None:
+        """Store a check result only if the watcher was not edited while checking.
+
+        The baseline and any event are written in one transaction. A stale check
+        from before a PATCH or DELETE therefore cannot revive old state or emit
+        an event for new logic.
+        """
+
+        values = {key: value for key, value in fields.items() if key in self._WATCHER_STATE_FIELDS}
+        async with self.db.sessions() as session, session.begin():
+            result = await session.execute(
+                update(WatcherRow)
+                .where(WatcherRow.id == watcher_id, WatcherRow.revision == revision)
+                .values(**values)
+            )
+            if result.rowcount != 1:
+                return None
+            if event is not None:
+                session.add(
+                    WatcherEventRow(
+                        watcher_id=watcher_id,
+                        operator=event["operator"],
+                        previous=event.get("previous"),
+                        current=event.get("current"),
+                        page_url=event["page_url"],
+                        page_title=event.get("page_title") or "",
+                        observed_at=event["observed_at"],
+                        created_at=event["observed_at"],
+                    )
+                )
+            row = await session.get(WatcherRow, watcher_id)
+        return row
+
+    async def list_watcher_events(
+        self,
+        *,
+        after: int = 0,
+        limit: int = 100,
+        watcher_id: str | None = None,
+    ) -> list[WatcherEventRow]:
+        query = select(WatcherEventRow).where(WatcherEventRow.id > after)
+        if watcher_id:
+            query = query.where(WatcherEventRow.watcher_id == watcher_id)
+        async with self.db.sessions() as session:
+            return list(
+                (
+                    await session.execute(
+                        query.order_by(WatcherEventRow.id.asc()).limit(limit)
+                    )
+                ).scalars()
+            )
+
+    async def prune_watcher_events(self, before: float) -> None:
+        async with self.db.sessions() as session, session.begin():
+            await session.execute(
+                delete(WatcherEventRow).where(WatcherEventRow.created_at < before)
+            )
