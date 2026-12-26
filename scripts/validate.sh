@@ -79,6 +79,22 @@ for (const dir of appDirs(root)) {
   if (!semver.test(String(manifest.version || ''))) fail(label, 'version must be a semantic version')
   if (!manifest.name || String(manifest.name).length > 80) fail(label, 'name is required and limited to 80 characters')
   if (!manifest.image) fail(label, 'image is required')
+  for (const [field, limit] of [
+    ['category', 40],
+    ['description', 500],
+    ['website', 500],
+    ['documentation', 500],
+    ['logo_url', 500],
+  ]) {
+    if (manifest[field] !== undefined && manifest[field] !== null &&
+        (typeof manifest[field] !== 'string' || manifest[field].trim().length > limit)) {
+      fail(label, `${field} must be a string of at most ${limit} characters`)
+    }
+  }
+  if (manifest.tags !== undefined &&
+      (!Array.isArray(manifest.tags) || manifest.tags.some((tag) => typeof tag !== 'string'))) {
+    fail(label, 'tags must be an array of strings')
+  }
   if (manifest.port !== undefined && manifest.port !== null &&
       (!Number.isInteger(manifest.port) || manifest.port < 1 || manifest.port > 65535)) {
     fail(label, 'port must be null or an integer between 1 and 65535')
