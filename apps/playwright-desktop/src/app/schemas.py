@@ -122,6 +122,7 @@ class BrowserStatus(BaseModel):
     browser_busy: bool
     active_page_id: int | None
     pages: list[PageInfo]
+    user_files_root: str | None = None
     commands: list[str]
     engine: str
     engines: list[BrowserEngineInfo]

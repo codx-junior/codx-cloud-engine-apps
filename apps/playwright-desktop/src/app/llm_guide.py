@@ -191,6 +191,11 @@ and cookies. Tasks that pass the same `page_id` are queued and run serially. The
 selected tab is used for the task, and completed tasks from that same tab are kept as
 text context. Poll:
 
+When the account volume is mapped to `/mnt/user-volume`, the agent can upload files
+from that folder through a page's file input by passing their absolute path to the
+`upload_file` action (for example `/mnt/user-volume/Chat/photo.png`). It must not read
+other local files.
+
     GET /v1/agent/tasks/{task_id}
 
 When `status` is `completed`, read `response`. `failed` has `error`; `cancelled`

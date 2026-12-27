@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+USER_FILES_ROOT = "/mnt/user-volume"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(

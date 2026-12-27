@@ -28,7 +28,7 @@ from .watchers import WatcherService
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 

@@ -174,6 +174,14 @@ def test_extract_python_code():
     assert "```" not in code
 
 
+def test_agent_instructions_expose_the_account_volume():
+    from app.agent import API_INSTRUCTIONS, USER_FILES_ROOT
+
+    assert USER_FILES_ROOT == "/mnt/user-volume"
+    assert USER_FILES_ROOT in API_INSTRUCTIONS
+    assert "upload_file" in API_INSTRUCTIONS
+
+
 def test_extract_python_code_strips_deepseek_dsml():
     text = (
         "```python\n"
@@ -439,6 +447,7 @@ def test_browser_commands_and_screenshot(tmp_path: Path, site_url: str):
                 started = await client.post("/v1/browser/start", headers=AUTH)
                 assert started.status_code == 200, started.text
                 assert started.json()["browser_running"] is True
+                assert started.json()["user_files_root"] == "/mnt/user-volume"
 
                 async def command(payload: dict[str, Any]) -> dict[str, Any]:
                     response = await client.post("/v1/browser/commands", headers=AUTH, json=payload)

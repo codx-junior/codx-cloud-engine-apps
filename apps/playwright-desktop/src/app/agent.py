@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .browser import BrowserService, PersistentBrowser
-from .config import Settings
+from .config import Settings, USER_FILES_ROOT
 from .db import AgentTaskRow, Store
 from .errors import AppError
 from .llm import make_browser_use_llm
@@ -50,7 +50,7 @@ def install_browser_use_scheme_guard() -> None:
     _SCHEME_GUARD_INSTALLED = True
 
 
-API_INSTRUCTIONS = """
+API_INSTRUCTIONS = f"""
 You are operating through an HTTP API that exposes a real, persistent browser on a
 visible KDE desktop. A human may log in and watch the same browser through noVNC.
 
@@ -67,8 +67,13 @@ visible KDE desktop. A human may log in and watch the same browser through noVNC
   answer. Do not generate SVG or other files as a substitute for images.
 - Return the final deliverable directly in your done text. Do not create files or
   attachments unless the client explicitly asks for downloadable files.
-- Never try to read local files, use internal services, or access privileged browser
-  URLs. Only http(s) web pages are part of the task.
+- The account's volume is mounted on this desktop at {USER_FILES_ROOT}. Files from the
+  volume keep their relative paths there (for example "Chat/photo.png" is
+  "{USER_FILES_ROOT}/Chat/photo.png"). You may read files from that folder and use them
+  to upload through a page's file input with the upload_file action when the client
+  asks. Never read other local files, use internal services, or access privileged
+  browser URLs. Only http(s) web pages and files under {USER_FILES_ROOT} are part of
+  the task.
 - You may be asked to test a website. Describe what you verified and what you could not
   verify. Do not claim a check passed without observing the result in the browser.
 - Complete the request, then finish with the done action. The done text is returned to

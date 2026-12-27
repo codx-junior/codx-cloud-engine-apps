@@ -21,7 +21,7 @@ from .browsers import (
     read_selected_engine,
     write_selected_engine,
 )
-from .config import Settings
+from .config import Settings, USER_FILES_ROOT
 from .errors import AppError, conflict, not_found
 from .schemas import (
     BrowserCommand,
@@ -858,6 +858,7 @@ class BrowserService:
                 "browser_busy": busy,
                 "active_page_id": None,
                 "pages": [],
+                "user_files_root": USER_FILES_ROOT,
                 **engine,
             }
         if busy:
@@ -872,6 +873,7 @@ class BrowserService:
                 "browser_busy": True,
                 "active_page_id": active,
                 "pages": pages,
+                "user_files_root": USER_FILES_ROOT,
                 **engine,
             }
         await self._lock.acquire()
@@ -882,6 +884,7 @@ class BrowserService:
                 "browser_busy": False,
                 "active_page_id": active,
                 "pages": pages,
+                "user_files_root": USER_FILES_ROOT,
                 **engine,
             }
         finally:

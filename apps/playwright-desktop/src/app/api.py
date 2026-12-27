@@ -83,6 +83,7 @@ def _browser_status_out(state: dict[str, Any]) -> BrowserStatus:
         browser_busy=state["browser_busy"],
         active_page_id=state["active_page_id"],
         pages=state["pages"],
+        user_files_root=state.get("user_files_root"),
         commands=COMMAND_NAMES,
         engine=state["engine"],
         engines=state["engines"],

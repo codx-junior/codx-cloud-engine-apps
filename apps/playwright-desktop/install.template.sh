@@ -8,6 +8,7 @@ APP_CODE="$APP_HOME/app"
 VENV="$APP_HOME/venv"
 BROWSERS="$APP_HOME/ms-playwright"
 SESSION_ROOT=/var/lib/cj-playwright-desktop
+USER_FILES_ROOT=/mnt/user-volume
 DATA_DIR=$SESSION_ROOT/data
 TESTS_DIR=$SESSION_ROOT/tests
 LEGACY_TESTS_DIR=/var/lib/cj-playwright-desktop-tests
@@ -112,6 +113,7 @@ usermod --home "$DATA_DIR" --shell /usr/sbin/nologin --groups "$RUNS_GROUP" "$AP
 usermod --home "$RUNNER_HOME" --shell /usr/sbin/nologin --groups "$RUNS_GROUP" "$RUNNER_USER"
 
 install -d -m 755 "$APP_HOME" "$APP_HOME/bin" "$APP_CODE"
+install -d -m 755 "$USER_FILES_ROOT"
 install -d -m 711 -o "$APP_USER" -g "$APP_USER" "$SESSION_ROOT"
 if [ ! -d "$DATA_DIR" ]; then
   install -d -m 700 -o "$APP_USER" -g "$APP_USER" "$DATA_DIR"
@@ -364,6 +366,7 @@ cat > "$APP_HOME/bin/prepare-session" <<'PREPARE_SESSION'
 set -Eeuo pipefail
 
 SESSION_ROOT=/var/lib/cj-playwright-desktop
+USER_FILES_ROOT=/mnt/user-volume
 DATA_DIR="$SESSION_ROOT/data"
 TESTS_DIR="$SESSION_ROOT/tests"
 APP_USER=cj-playwright-desktop
@@ -371,6 +374,7 @@ RUNS_GROUP=cj-playwright-runs
 APP_UID="$(id -u "$APP_USER")"
 
 install -d -m 711 -o "$APP_USER" -g "$APP_USER" "$SESSION_ROOT"
+install -d -m 755 "$USER_FILES_ROOT"
 if [ "$(stat -c '%u' "$SESSION_ROOT")" != "$APP_UID" ]; then
   chown -R "$APP_USER:$APP_USER" "$SESSION_ROOT"
 fi

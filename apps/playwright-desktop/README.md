@@ -109,14 +109,21 @@ If a very slow host does exceed the engine's monitor, wait for
 The second run is faster because the KDE packages are already on the disk. Operators
 can also raise `CJ_APP_INSTALL_TIMEOUT_MS`.
 
-The app declares one persistent folder, `sessions`, at
-`/var/lib/cj-playwright-desktop`. Map a persistent engine volume to that folder to keep
-all session state together:
+The app declares two persistent folders. `sessions` at
+`/var/lib/cj-playwright-desktop` keeps all browser/app session state together; mapping
+a persistent engine volume there preserves profiles, downloads and the task database:
 
 | Path | Contents |
 | --- | --- |
 | `sessions/data/` | KDE home, profiles for every browser engine, browser downloads and screenshots, the agent/test database and agent task history/chats, and the selected browser engine. |
 | `sessions/tests/` | Generated pytest files and per-attempt logs, screenshots, video and traces. |
+
+`user-volume` at `/mnt/user-volume` is the account's own volume. Map the volume (or a
+folder of it) there so the browser agent can read the user's files and upload them
+through page file inputs; for example `Chat/photo.png` in the volume is
+`/mnt/user-volume/Chat/photo.png` on the desktop. The portal's automatic app-folder
+mapping treats the `user-volume` folder as the whole projects volume; other app
+folders each keep their own subfolder.
 
 `cj-playwright-session.service` prepares the session root on every boot: it fixes
 ownership and modes for a newly mounted volume, creates the test directories, and
