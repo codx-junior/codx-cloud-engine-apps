@@ -65,6 +65,7 @@ the built-in apps already use these folders as their persistent locations. See
 | `code-server` | Dev | VS Code in the browser with a generated password |
 | `jupyter` | AI | JupyterLab with a generated token |
 | `playwright-desktop` | Dev | Debian KDE desktop with Playwright, browser automation, an AI agent and isolated generated tests |
+| `android-emulator` | Mobile | KVM-accelerated Android device in the browser with noVNC, ADB and Appium |
 | `static-website` | Website | nginx serving `/var/www/html` |
 | `nodejs-website` | Website | Node.js 24 app behind nginx |
 | `python-website` | Website | Flask + Gunicorn on port 80 |

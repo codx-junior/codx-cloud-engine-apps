@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "id": "android-emulator",
+  "version": "1.0.0",
+  "name": "Android Emulator",
+  "category": "Mobile",
+  "description": "A KVM-accelerated Android phone in the browser. Use noVNC to install apps, open websites and inspect them by hand, use ADB for scripts and screenshots, and automate apps or mobile websites through the built-in Appium endpoint. The emulator data lives on a persistent app folder.",
+  "image": "ubuntu-24.04",
+  "port": 80,
+  "defaults": {
+    "cpus": 4,
+    "memory": 8,
+    "disk": 80
+  },
+  "website": "https://github.com/budtmo/docker-android",
+  "documentation": "https://github.com/budtmo/docker-android/blob/master/documentations/CUSTOM_CONFIGURATIONS.md",
+  "tags": [
+    "android",
+    "emulator",
+    "mobile",
+    "testing",
+    "appium",
+    "vnc",
+    "dev"
+  ],
+  "logo_url": "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/android.svg",
+  "env": {
+    "ANDROID_IMAGE": {
+      "description": "Docker-Android image to run. Use an emulator tag such as budtmo/docker-android:emulator_14.0 or emulator_playstore_14.0 for a Play Store image.",
+      "default": "budtmo/docker-android:emulator_14.0",
+      "required": false,
+      "secret": false
+    },
+    "EMULATOR_DEVICE": {
+      "description": "Android device profile. Supported profiles include Samsung Galaxy S10, Samsung Galaxy S9, Google Pixel 8 and Google Pixel 9.",
+      "default": "Samsung Galaxy S10",
+      "required": false,
+      "secret": false
+    },
+    "EMULATOR_GPU": {
+      "description": "Emulator graphics mode. swiftshader_indirect uses CPU rendering and is the safe default on a server without a GPU.",
+      "default": "swiftshader_indirect",
+      "required": false,
+      "secret": false
+    },
+    "EMULATOR_DATA_PARTITION": {
+      "description": "Android user-data partition size, for example 2048m. Increase it to install larger apps.",
+      "default": "2048m",
+      "required": false,
+      "secret": false
+    },
+    "APPIUM_ENABLED": {
+      "description": "Start the Appium server and publish its password-protected API at /appium/.",
+      "default": "true",
+      "required": false,
+      "secret": false
+    },
+    "APPIUM_PASSWORD": {
+      "description": "Password for the Appium endpoint (user 'appium'). Leave blank to generate one at install time.",
+      "default": "",
+      "required": false,
+      "secret": true
+    },
+    "VNC_PASSWORD": {
+      "description": "Password for the noVNC screen (6 to 8 letters or digits). Leave blank to generate one at install time.",
+      "default": "",
+      "required": false,
+      "secret": true
+    }
+  },
+  "install": "install.sh",
+  "folders": [
+    {
+      "id": "data",
+      "path": "/opt/cj-android/data",
+      "description": "Android emulator home: AVD user data, installed apps, accounts, browser profiles and the emulator configuration."
+    }
+  ]
+}
