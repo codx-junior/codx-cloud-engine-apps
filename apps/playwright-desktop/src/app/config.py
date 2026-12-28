@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # Public API.
     api_token: SecretStr = Field(min_length=16)
+    public_url: str | None = None
     max_agent_input_chars: int = Field(default=20_000, ge=1, le=200_000)
     max_test_goal_chars: int = Field(default=8_000, ge=1, le=100_000)
     max_test_context_chars: int = Field(default=20_000, ge=0, le=200_000)
@@ -115,6 +116,19 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_cdp_url_is_none(cls, value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
+
+    @field_validator("public_url")
+    @classmethod
+    def _valid_public_url(cls, value: str | None) -> str | None:
+        raw = (value or "").strip().rstrip("/")
+        if not raw:
+            return None
+        parsed = urlsplit(raw)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("PUBLIC_URL must be an absolute http(s) URL")
+        if parsed.username or parsed.password:
+            raise ValueError("PUBLIC_URL must not contain credentials")
+        return raw
 
     @field_validator("connect_token", "connect_password", "vnc_password", mode="before")
     @classmethod

@@ -73,6 +73,7 @@ speaks the chat-completions API; DeepSeek is the default:
 | `AI_API_KEY` | required | OpenAI-compatible API key. |
 | `AI_MODEL` | `deepseek-flash` | Chat model used by the browser agent and test generator. |
 | `API_TOKEN` | generated | Bearer token for all `/v1` calls. Optional hidden secret; generated tokens are shown in the engine usage output. |
+| `PUBLIC_URL` | `https://<CJ_HOSTNAME>` | Public base URL used in `/connect` commands and scripts. Set it when the app is served through a custom domain/path. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |
 | `BROWSER_CDP_URL` | — | Optional CDP endpoint of an existing browser to attach to instead of launching one. Can also be configured at runtime with `PUT /v1/browser/connection`. |
 | `CONNECT_TOKEN` | generated | Token used by the outbound `/scripts/connect.*` client and `/v1/connect/*` WebSocket endpoints. It can open the browser bridge but is not a general API token. |

@@ -26,6 +26,9 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
 
 
 def _public_base(request: Request) -> str:
+    configured = str(getattr(request.app.state.settings, "public_url", "") or "").strip()
+    if configured:
+        return configured.rstrip("/")
     proto = (
         request.headers.get("x-forwarded-proto")
         or request.url.scheme

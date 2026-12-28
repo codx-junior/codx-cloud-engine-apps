@@ -55,6 +55,7 @@ EFF_AI_BASE_URL="${AI_BASE_URL:-https://api.deepseek.com/v1}"
 EFF_AI_API_KEY="$AI_API_KEY"
 EFF_AI_MODEL="${AI_MODEL:-deepseek-flash}"
 BROWSER_AUTOSTART="${BROWSER_AUTOSTART:-true}"
+PUBLIC_URL="${PUBLIC_URL:-https://$CJ_HOSTNAME}"
 CONNECT_TOKEN="${CONNECT_TOKEN:-pwconn_$(openssl rand -hex 24)}"
 if [ "${#CONNECT_TOKEN}" -lt 16 ]; then
   echo "CONNECT_TOKEN must contain at least 16 characters." >&2
@@ -192,6 +193,7 @@ escape_env_value() {
 }
 {
   printf 'API_TOKEN="%s"\n' "$(escape_env_value "$API_TOKEN")"
+  printf 'PUBLIC_URL="%s"\n' "$(escape_env_value "$PUBLIC_URL")"
   printf 'AI_BASE_URL="%s"\n' "$(escape_env_value "$EFF_AI_BASE_URL")"
   printf 'AI_API_KEY="%s"\n' "$(escape_env_value "$EFF_AI_API_KEY")"
   printf 'AI_MODEL="%s"\n' "$(escape_env_value "$EFF_AI_MODEL")"

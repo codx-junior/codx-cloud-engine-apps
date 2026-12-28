@@ -726,6 +726,24 @@ def test_reverse_connector_attaches_local_browser(tmp_path: Path, site_url: str)
     asyncio.run(scenario())
 
 
+def test_public_url_is_used_in_connector_scripts(tmp_path: Path):
+    async def scenario() -> None:
+        app = create_app(
+            _settings(tmp_path, public_url="https://connect.example.com/app/")
+        )
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                shell = await client.get("/scripts/connect.sh")
+                assert shell.status_code == 200
+                assert "APP_URL=https://connect.example.com/app" in shell.text
+                powershell = await client.get("/scripts/connect.ps1")
+                assert powershell.status_code == 200
+                assert "$AppUrl = 'https://connect.example.com/app'" in powershell.text
+
+    asyncio.run(scenario())
+
+
 def test_ssh_tunnel_command_uses_pinned_host_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import app.connection as connection
 

@@ -52,6 +52,11 @@
       "required": false,
       "secret": true
     },
+    "PUBLIC_URL": {
+      "description": "Optional public base URL used in generated connection commands and the /connect guide. Defaults to https://<CJ_HOSTNAME>.",
+      "required": false,
+      "secret": false
+    },
     "VNC_PASSWORD": {
       "description": "Optional hidden VNC password (6-8 letters or digits). Leave blank to generate a random one. Set to 'disabled' to turn off VNC authentication, or change it later in the app control panel / PUT /v1/desktop/vnc. Disabling VNC authentication exposes the desktop to anyone with the URL.",
       "required": false,
