@@ -372,6 +372,19 @@ async def ensure_local_browser(port: int, *, no_browser: bool, no_sandbox: bool,
     executable = candidates[0]
     profile = config_dir() / "chrome-profile"
     profile.mkdir(parents=True, exist_ok=True)
+    if (
+        sys.platform.startswith("linux")
+        and not os.environ.get("DISPLAY")
+        and not os.environ.get("WAYLAND_DISPLAY")
+    ):
+        print(
+            "No graphical display is available. Run the connector from a desktop "
+            "session (on ChromeOS use the Linux Terminal app; on Termux start "
+            "Termux:X11 first), or pass --no-browser with a browser already "
+            "listening on the debug port.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
     command = [
         str(executable),
         f"--remote-debugging-port={port}",
