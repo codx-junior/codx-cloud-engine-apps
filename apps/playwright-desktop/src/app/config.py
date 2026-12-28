@@ -60,6 +60,19 @@ class Settings(BaseSettings):
     # over a VPN or SSH forward) instead of launching one in the cloud. The
     # same setting can be changed at runtime through /v1/browser/connection.
     browser_cdp_url: str | None = None
+    # Reverse connector: a client program on the user's computer opens an
+    # outbound WebSocket to this app and exposes its local CDP endpoint to the
+    # app's loopback bridge port. CONNECT_TOKEN can only open that bridge;
+    # CONNECT_PASSWORD gates the protected /connect guide and is not an API key.
+    connect_enabled: bool = True
+    connect_token: SecretStr | None = None
+    connect_password: SecretStr | None = None
+    connect_port: int = Field(default=9333, ge=1_024, le=65_535)
+    connect_max_streams: int = Field(default=64, ge=1, le=512)
+    # Optional current VNC password, supplied by the installer and updated by
+    # PUT /v1/desktop/vnc. It is only shown on the password-protected /connect
+    # guide and is never returned by the public status API.
+    vnc_password: SecretStr | None = None
     page_text_max_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
     page_links_max: int = Field(default=200, ge=0, le=2_000)
 
@@ -102,3 +115,11 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_cdp_url_is_none(cls, value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
+
+    @field_validator("connect_token", "connect_password", "vnc_password", mode="before")
+    @classmethod
+    def _blank_secret_is_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value

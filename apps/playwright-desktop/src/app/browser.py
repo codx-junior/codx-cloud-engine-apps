@@ -789,6 +789,7 @@ class BrowserService:
         self._connection = load_browser_connection(settings)
         self._tunnel: SshTunnel | None = None
         self._tunnel_key: tuple[Any, ...] | None = None
+        self._connector: Any = None
         self._lock = asyncio.Lock()
         self.active_agent_tasks: set[str] = set()
         self._page_locks: dict[int, asyncio.Lock] = {}
@@ -812,6 +813,21 @@ class BrowserService:
     @property
     def connection(self) -> BrowserConnection:
         return self._connection
+
+    def attach_connector(self, connector: Any) -> None:
+        self._connector = connector
+
+    def _connection_view(self, *, browser_running: bool) -> dict[str, Any]:
+        view = connection_view(
+            self.settings,
+            self._connection,
+            tunnel=self._tunnel,
+            browser_running=browser_running,
+        )
+        if self._connector is not None:
+            with contextlib.suppress(Exception):
+                view["connector"] = self._connector.status()
+        return view
 
     def engine_list(self) -> list[dict[str, Any]]:
         rows = [engine_info(engine, self.runtime) for engine in SUPPORTED_ENGINES.values()]
@@ -1012,12 +1028,7 @@ class BrowserService:
         engine = {
             "engine": "external" if self._connection.mode == "external" else self._engine.id,
             "engines": self.engine_list(),
-            "connection": connection_view(
-                self.settings,
-                self._connection,
-                tunnel=self._tunnel,
-                browser_running=running,
-            ),
+            "connection": self._connection_view(browser_running=running),
         }
         if not running or browser is None:
             return {
@@ -1059,11 +1070,8 @@ class BrowserService:
 
     def connection_status(self) -> dict[str, Any]:
         browser = self._browser
-        return connection_view(
-            self.settings,
-            self._connection,
-            tunnel=self._tunnel,
-            browser_running=bool(browser is not None and browser.alive),
+        return self._connection_view(
+            browser_running=bool(browser is not None and browser.alive)
         )
 
     async def update_connection(
@@ -1124,6 +1132,16 @@ class BrowserService:
             return self.connection_status()
         finally:
             self._lock.release()
+
+    async def activate_connector(self, cdp_url: str) -> dict[str, Any]:
+        """Switch the browser to the local CDP bridge opened by a connector."""
+
+        connection = BrowserConnection(mode="external", cdp_url=cdp_url)
+        if self._connection != connection:
+            await self.update_connection(connection)
+        if self._browser is None or not self._browser.alive:
+            await self.start_browser()
+        return self.connection_status()
 
     async def change_engine(self, engine_id: str) -> None:
         try:

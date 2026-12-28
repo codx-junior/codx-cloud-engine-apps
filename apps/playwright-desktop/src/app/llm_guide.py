@@ -151,6 +151,35 @@ all operate on the attached browser's existing profile and cookies. The app cann
 read local files on the user's computer; uploads still use files under
 `/mnt/user-volume` on the cloud desktop (if that volume is mapped).
 
+### Reverse connector behind NAT (no public IP)
+
+For a computer behind NAT or a provider firewall, use the outbound connector instead
+of an inbound SSH/VPN path. The password-protected guide is at:
+
+    GET /connect
+
+`/connect` uses HTTP Basic with `CONNECT_PASSWORD` (or the API token as a fallback).
+It shows the API token, connector token, current known VNC password, and
+copy-ready commands:
+
+    curl -fsSL https://<app>/scripts/connect.sh | sh -
+    irm https://<app>/scripts/connect.ps1 | iex      # Windows PowerShell
+
+The client starts or reuses a local Chrome/Chromium with a dedicated profile and
+remote debugging on port 9222, then opens outbound authenticated WebSockets to the
+app's normal HTTPS hostname. The app exposes it on its loopback bridge
+`http://127.0.0.1:CONNECT_PORT` (default 9333) and switches the browser connection
+to that URL automatically. No inbound port or public IP is needed on the computer.
+The first run prompts for the connector token and stores it mode 0600 on the client.
+The public `/scripts/connect.py`, `.sh` and `.ps1` files contain no credentials.
+
+The connector token can open the browser bridge but is not a general API token; the
+API token is also accepted for convenience. One control session is active at a time
+(a new one replaces the old). Stopping the connector leaves the saved browser
+connection pointed at the loopback bridge until the caller switches back to a managed
+profile with `PUT /v1/browser/engine` or `PUT /v1/browser/connection`. Native Android
+Chrome cannot be attached; Termux + Termux:X11 + Chromium is experimental.
+
 Selecting a normal managed browser engine through `PUT /v1/browser/engine` exits the
 external connection and returns to a cloud browser profile. To keep a direct CDP URL
 for later, include it when saving the managed connection; SSH private keys are removed

@@ -55,6 +55,21 @@ EFF_AI_BASE_URL="${AI_BASE_URL:-https://api.deepseek.com/v1}"
 EFF_AI_API_KEY="$AI_API_KEY"
 EFF_AI_MODEL="${AI_MODEL:-deepseek-flash}"
 BROWSER_AUTOSTART="${BROWSER_AUTOSTART:-true}"
+CONNECT_TOKEN="${CONNECT_TOKEN:-pwconn_$(openssl rand -hex 24)}"
+if [ "${#CONNECT_TOKEN}" -lt 16 ]; then
+  echo "CONNECT_TOKEN must contain at least 16 characters." >&2
+  exit 1
+fi
+CONNECT_PASSWORD="${CONNECT_PASSWORD:-$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-20)}"
+if [ "${#CONNECT_PASSWORD}" -lt 8 ] || [[ "$CONNECT_PASSWORD" == *$'\n'* ]] || [[ "$CONNECT_PASSWORD" == *$'\r'* ]]; then
+  echo "CONNECT_PASSWORD must contain at least 8 characters and no newlines." >&2
+  exit 1
+fi
+CONNECT_PORT="${CONNECT_PORT:-9333}"
+if ! [[ "$CONNECT_PORT" =~ ^[0-9]+$ ]] || [ "$CONNECT_PORT" -lt 1024 ] || [ "$CONNECT_PORT" -gt 65535 ]; then
+  echo "CONNECT_PORT must be a TCP port between 1024 and 65535." >&2
+  exit 1
+fi
 VNC_USAGE="disabled (no VNC authentication)"
 if [ "$VNC_AUTH_DISABLED" -eq 0 ]; then
   VNC_USAGE="$VNC_PASSWORD"
@@ -180,9 +195,14 @@ escape_env_value() {
   printf 'AI_BASE_URL="%s"\n' "$(escape_env_value "$EFF_AI_BASE_URL")"
   printf 'AI_API_KEY="%s"\n' "$(escape_env_value "$EFF_AI_API_KEY")"
   printf 'AI_MODEL="%s"\n' "$(escape_env_value "$EFF_AI_MODEL")"
+  printf 'VNC_PASSWORD="%s"\n' "$(escape_env_value "$VNC_PASSWORD")"
   printf 'BROWSER_HEADLESS="false"\n'
   printf 'BROWSER_AUTOSTART="%s"\n' "$(escape_env_value "$BROWSER_AUTOSTART")"
   printf 'BROWSER_CDP_URL="%s"\n' "$(escape_env_value "${BROWSER_CDP_URL:-}")"
+  printf 'CONNECT_TOKEN="%s"\n' "$(escape_env_value "$CONNECT_TOKEN")"
+  printf 'CONNECT_PASSWORD="%s"\n' "$(escape_env_value "$CONNECT_PASSWORD")"
+  printf 'CONNECT_PORT="%s"\n' "$(escape_env_value "$CONNECT_PORT")"
+  printf 'CONNECT_ENABLED="%s"\n' "$(escape_env_value "${CONNECT_ENABLED:-true}")"
   printf 'DATA_DIR="%s"\n' "$(escape_env_value "$DATA_DIR")"
   printf 'TESTS_DIR="%s"\n' "$(escape_env_value "$TESTS_DIR")"
   printf 'TEST_RUNNER_USER="%s"\n' "$(escape_env_value "$RUNNER_USER")"
@@ -598,6 +618,20 @@ server {
         proxy_buffering off;
     }
 
+    location /v1/connect/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 43200s;
+        proxy_send_timeout 43200s;
+        proxy_buffering off;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
@@ -677,6 +711,12 @@ URL: https://$CJ_HOSTNAME/
 Desktop (noVNC): https://$CJ_HOSTNAME/vnc/vnc.html?autoconnect=true&resize=scale
 VNC password: $VNC_USAGE
 VNC password management: authenticated app control panel or PUT /v1/desktop/vnc
+Connection guide: https://$CJ_HOSTNAME/connect (HTTP Basic; any username, password below)
+Connection guide password: $CONNECT_PASSWORD
+Connector token: $CONNECT_TOKEN
+Connect (Linux/macOS/ChromeOS/Termux): curl -fsSL https://$CJ_HOSTNAME/scripts/connect.sh | sh -
+Connect (Windows PowerShell): irm https://$CJ_HOSTNAME/scripts/connect.ps1 | iex
+Connector bridge: 127.0.0.1:$CONNECT_PORT on this server (outbound WebSocket connector)
 API token: $API_TOKEN
 API docs: https://$CJ_HOSTNAME/docs
 LLM guide: https://$CJ_HOSTNAME/llms.txt

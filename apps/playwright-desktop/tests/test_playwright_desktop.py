@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import http.server
 import json
 import os
@@ -9,6 +10,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -491,6 +493,235 @@ def test_browser_cdp_url_environment_default(tmp_path: Path):
                 assert connection.json()["mode"] == "external"
                 assert connection.json()["cdp_url"] == "http://10.8.0.5:9222"
                 assert connection.json()["effective_cdp_url"] == "http://10.8.0.5:9222"
+
+    asyncio.run(scenario())
+
+
+def test_connector_guide_and_scripts(tmp_path: Path):
+    guide_password = "guide-password-123"
+    connector_token = "connector-token-" + "z" * 24
+
+    async def scenario() -> None:
+        settings = _settings(
+            tmp_path,
+            connect_token=connector_token,
+            connect_password=guide_password,
+            vnc_password="Abc123",
+        )
+        app = create_app(settings)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                anonymous = await client.get("/connect")
+                assert anonymous.status_code == 401
+                assert "Basic realm=" in anonymous.headers["www-authenticate"]
+
+                wrong = await client.get(
+                    "/connect",
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(b"connect:wrong-password").decode()
+                    },
+                )
+                assert wrong.status_code == 401
+
+                authorized = await client.get(
+                    "/connect",
+                    headers={
+                        "Authorization": "Basic "
+                        + base64.b64encode(f"connect:{guide_password}".encode()).decode()
+                    },
+                )
+                assert authorized.status_code == 200, authorized.text
+                page = authorized.text
+                assert TOKEN in page
+                assert connector_token in page
+                assert "Abc123" in page
+                assert "/scripts/connect.sh" in page
+                assert "/scripts/connect.ps1" in page
+                assert guide_password in page
+
+                shell = await client.get("/scripts/connect.sh")
+                assert shell.status_code == 200
+                assert "__APP_URL__" not in shell.text
+                assert "http://test" in shell.text
+                assert "/scripts/connect.py" in shell.text
+
+                powershell = await client.get("/scripts/connect.ps1")
+                assert powershell.status_code == 200
+                assert "__APP_URL__" not in powershell.text
+                assert "$AppUrl = 'http://test'" in powershell.text
+
+                python_client = await client.get("/scripts/connect.py")
+                assert python_client.status_code == 200
+                assert "class WebSocket" in python_client.text
+                assert "/v1/connect/control" in python_client.text
+
+    asyncio.run(scenario())
+
+
+def test_reverse_connector_attaches_local_browser(tmp_path: Path, site_url: str):
+    import uvicorn
+
+    connector_token = "connector-token-" + "q" * 24
+
+    async def scenario() -> None:
+        app_port = _free_tcp_port()
+        bridge_port = _free_tcp_port()
+        chrome_port = _free_tcp_port()
+        settings = _settings(
+            tmp_path,
+            connect_token=connector_token,
+            connect_password="guide-password-123",
+            connect_port=bridge_port,
+            browser_headless=True,
+        )
+        app = create_app(settings)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=app_port,
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        server_task = asyncio.create_task(server.serve())
+        chrome: subprocess.Popen[bytes] | None = None
+        connector: subprocess.Popen[bytes] | None = None
+        log_path = tmp_path / "connector.log"
+        base_url = f"http://127.0.0.1:{app_port}"
+        try:
+            async with httpx.AsyncClient(
+                base_url=base_url, trust_env=False, timeout=10
+            ) as client:
+                for _ in range(100):
+                    try:
+                        health = await client.get("/healthz")
+                        if health.status_code == 200:
+                            break
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.1)
+                else:
+                    raise AssertionError("The test app server did not become ready.")
+
+                executable = app.state.browser.runtime.executable_path
+                chrome = subprocess.Popen(
+                    [
+                        str(executable),
+                        "--headless=new",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        f"--remote-debugging-port={chrome_port}",
+                        f"--user-data-dir={tmp_path / 'connector-profile'}",
+                        "about:blank",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                await _wait_for_cdp(chrome_port)
+
+                script = (
+                    Path(__file__).resolve().parents[1]
+                    / "src"
+                    / "app"
+                    / "static"
+                    / "scripts"
+                    / "connect.py"
+                )
+                env = os.environ.copy()
+                env["PW_CONNECT_TOKEN"] = connector_token
+                env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
+                with log_path.open("wb") as log:
+                    connector = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(script),
+                            "--app-url",
+                            base_url,
+                            "--browser-port",
+                            str(chrome_port),
+                            "--no-browser",
+                        ],
+                        env=env,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+
+                deadline = time.monotonic() + 40
+                status: dict[str, Any] = {}
+                while time.monotonic() < deadline:
+                    response = await client.get("/v1/browser", headers=AUTH)
+                    assert response.status_code == 200, response.text
+                    status = response.json()
+                    connection = status.get("connection") or {}
+                    if (
+                        status.get("browser_running") is True
+                        and connection.get("mode") == "external"
+                        and connection.get("cdp_url")
+                        == f"http://127.0.0.1:{bridge_port}"
+                    ):
+                        break
+                    if connector.poll() is not None:
+                        break
+                    await asyncio.sleep(0.2)
+                else:
+                    status = {}
+                if not (
+                    status.get("browser_running") is True
+                    and (status.get("connection") or {}).get("mode") == "external"
+                ):
+                    output = log_path.read_text(encoding="utf-8", errors="replace")
+                    raise AssertionError(
+                        "The connector did not attach the local browser.\n"
+                        f"status={status!r}\nconnector output:\n{output[-4000:]}"
+                    )
+                connector_status = (status.get("connection") or {}).get("connector") or {}
+                assert connector_status.get("control_connected") is True
+                assert connector_status.get("port") == bridge_port
+
+                goto = await client.post(
+                    "/v1/browser/commands",
+                    headers=AUTH,
+                    json={"command": "goto", "url": site_url, "wait_until": "load"},
+                )
+                assert goto.status_code == 200, goto.text
+                assert goto.json()["page"]["title"] == "PW Test Page"
+
+                content = await client.post(
+                    "/v1/browser/commands",
+                    headers=AUTH,
+                    json={"command": "read_page"},
+                )
+                assert content.status_code == 200, content.text
+                assert "Playwright Test Page" in content.json()["result"]["text"]
+        finally:
+            for child in (connector, chrome):
+                if child is None or child.poll() is not None:
+                    continue
+                try:
+                    os.killpg(os.getpgid(child.pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(os.getpgid(child.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    child.wait(timeout=5)
+            server.should_exit = True
+            try:
+                await asyncio.wait_for(server_task, timeout=20)
+            except asyncio.TimeoutError:
+                server_task.cancel()
+                await asyncio.gather(server_task, return_exceptions=True)
 
     asyncio.run(scenario())
 

@@ -24,6 +24,11 @@ team that wants a shared, always-on browser workstation.
   opens to the user's computer with a write-only private key. Commands, screenshots,
   watchers and agent tasks then use the user's real tabs, cookies and profile, and
   disconnecting never shuts that browser down.
+- **Reverse connector for NAT and firewalls**: a password-protected `/connect` guide
+  shows the deployment tokens and one-line commands. The client script starts or
+  reuses a local Chrome/Chromium and opens **outbound** authenticated WebSockets to the
+  app, so the user's computer needs no public IP or inbound port. The app exposes that
+  browser on a loopback bridge and switches its browser connection to it.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
   handling, reading page text and screenshots. The browser screenshot button downloads
   a PNG.
@@ -70,6 +75,10 @@ speaks the chat-completions API; DeepSeek is the default:
 | `API_TOKEN` | generated | Bearer token for all `/v1` calls. Optional hidden secret; generated tokens are shown in the engine usage output. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |
 | `BROWSER_CDP_URL` | — | Optional CDP endpoint of an existing browser to attach to instead of launching one. Can also be configured at runtime with `PUT /v1/browser/connection`. |
+| `CONNECT_TOKEN` | generated | Token used by the outbound `/scripts/connect.*` client and `/v1/connect/*` WebSocket endpoints. It can open the browser bridge but is not a general API token. |
+| `CONNECT_PASSWORD` | generated | HTTP Basic password for the `/connect` guide. The guide can show the API token, connector token and current VNC password. |
+| `CONNECT_PORT` | `9333` | Loopback port on the app server used by the reverse browser bridge. |
+| `CONNECT_ENABLED` | `true` | Set to `false` to disable the outbound connector and `/scripts/connect.*` endpoints. |
 
 `BROWSER_CDP_URL` is the initial default when no saved browser connection exists. A
 connection saved at runtime through the control panel or API takes precedence after a
@@ -166,7 +175,10 @@ the volume first.
 4. To drive a browser already running on your own computer, use the **Browser
    connection** card: choose **My own browser**, start Chrome with
    `--remote-debugging-port`, and give the app a VPN/CDP URL or an SSH tunnel.
-5. Use the control panel or API for agent tasks and Playwright tests.
+5. For a computer behind NAT or a provider firewall, open **Connection guide**
+   (`/connect`) and run the one-line connector from that computer. The guide is
+   protected with `CONNECT_PASSWORD` and shows the connector token and commands.
+6. Use the control panel or API for agent tasks and Playwright tests.
 
 Alternatively, open the noVNC link directly. The KDE session and the persistent browser
 are independent of the control panel.
@@ -184,6 +196,10 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 | `GET /v1/browser` | Persistent browser status, current engine, available engines, pages and command names. |
 | `GET /v1/browser/connection` | Managed/external mode, effective CDP URL and redacted SSH-tunnel status. |
 | `PUT /v1/browser/connection` | Save the managed browser choice, a direct CDP endpoint, or an SSH tunnel to the user's computer. |
+| `GET /connect` | Password-protected (HTTP Basic) connection guide with tokens and one-line client commands. |
+| `GET /scripts/connect.sh` | POSIX client installer/launcher for Linux, macOS, ChromeOS Linux and Termux. |
+| `GET /scripts/connect.ps1` | Windows PowerShell client launcher. |
+| `GET /scripts/connect.py` | The Python connector client (standard library only). |
 | `PUT /v1/browser/engine` | Select and switch the persistent browser engine (`chromium`, `chrome`, `msedge`, `firefox` or `webkit`). |
 | `POST /v1/browser/start` | Launch the persistent browser on the desktop. |
 | `POST /v1/browser/commands` | Run a Playwright command (`goto`, `click`, `fill`, `read_page`, `screenshot`, ...). |
@@ -246,8 +262,9 @@ computer and keep it open:
 google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-automation"
 ```
 
-The app needs a network path to that debug port. All three routes use the same
-`PUT /v1/browser/connection` API:
+The app needs a network path to that debug port. The first three routes below use the
+`PUT /v1/browser/connection` API; the reverse connector is provided for computers
+behind NAT and provider firewalls:
 
 1. **VPN** — both sides can reach each other over the VPN; set `cdp_url` to the
    computer's VPN address, for example `http://10.8.0.5:9222`.
@@ -256,6 +273,10 @@ The app needs a network path to that debug port. All three routes use the same
 3. **App-managed SSH tunnel** — the app runs
    `ssh -N -L 127.0.0.1:<local_port>:<remote_host>:<remote_port> user@host` to the
    user's computer with a write-only private key, then connects to its own localhost.
+4. **Reverse connector** — the one-line client on the user's computer opens outbound
+   authenticated WebSockets to the app. The app creates a loopback CDP bridge and
+   switches its browser connection to it automatically. No inbound port, public IP,
+   SSH server, or VPN route on the user's computer is needed.
 
 Direct VPN or existing-tunnel configuration:
 
@@ -300,6 +321,54 @@ attachment is active. `POST /v1/browser/start` opens the tunnel if needed and at
 Repointing, switching back to a managed browser or selecting a normal engine through
 `PUT /v1/browser/engine` stops the tunnel, disconnects from the user's browser and
 removes the saved SSH key.
+
+### Reverse connector behind NAT
+
+For a computer that cannot accept inbound connections, use the outbound connector
+instead. Open the password-protected **Connection guide**:
+
+```text
+https://<your-app-host>/connect
+```
+
+The guide uses HTTP Basic with `CONNECT_PASSWORD` (new deployments) or the API token as
+a fallback for older deployments. It shows the API token, connector token, current
+known VNC password, and copy-ready commands. The client script starts or reuses a local
+Chrome/Chromium with remote debugging and its own persistent profile, then opens an
+outbound WebSocket to the app. The app runs a loopback CDP bridge on
+`CONNECT_PORT` (default `9333`), switches the browser connection to that bridge, and
+treats the attached browser exactly like a direct external CDP endpoint.
+
+Linux, macOS, ChromeOS Linux container, and Termux:
+
+```bash
+curl -fsSL https://<your-app-host>/scripts/connect.sh | sh -
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://<your-app-host>/scripts/connect.ps1 | iex
+```
+
+On first use the command prompts for the **Connector token** from the guide and saves
+it mode `0600` in the user's config directory. To skip the prompt, set
+`PW_CONNECT_TOKEN` in the environment. The Python client uses only the standard
+library. The Windows script needs Python 3; it prints an install hint if it cannot find
+it. ChromeOS's native Chrome is not exposed to the Linux terminal; run the command in
+the ChromeOS Linux container with Chromium installed. Native Android Chrome cannot be
+attached; Termux + Termux:X11 + Chromium is experimental, while the app's managed cloud
+browser remains the normal Android option.
+
+The client connects to the app's public HTTPS name, so `CONNECT_PORT` stays on
+`127.0.0.1` and is never published. The client token can open the browser bridge but
+cannot read the API or run tasks; the API token works as a connector token as well.
+Only one connector control session is active at a time; a new one replaces the old
+one. Stopping the connector leaves the app's browser connection pointed at the
+loopback bridge until the user switches back to a managed profile. The local browser is
+not shut down. Activating the connector replaces the saved browser connection,
+including any saved external SSH tunnel or SSH key; the `/connect` guide and the
+runtime API are the places to restore another connection.
 
 The user's browser keeps its real profile, history, cookies and open tabs. Closing or
 switching the app connection only disconnects the CDP controller; it does not shut that
@@ -475,7 +544,7 @@ Services installed on the guest:
 | `cj-playwright-x11vnc.service` | x11vnc on `127.0.0.1:5901`. VNC password authentication is enabled unless the operator explicitly disables it. |
 | `cj-playwright-novnc.service` | websockify serving the noVNC web client on `127.0.0.1:6080`. |
 | `cj-playwright-desktop.service` | FastAPI/Uvicorn API on `127.0.0.1:8000`. |
-| `nginx` | Public port 80: API at `/`, noVNC under `/vnc/`. |
+| `nginx` | Public port 80: API at `/`, noVNC under `/vnc/`, outbound connector WebSockets under `/v1/connect/` with long idle timeouts. |
 
 The API user is `cj-playwright-desktop`; KDE, Xvfb, Chrome, the API and the agent run
 as that user. The generated-test runner is a separate system user,
@@ -500,6 +569,13 @@ API process starts `ssh` with a fixed argument list, a key credential file owned
 app user and a `known_hosts` file under the session data directory. No separate
 systemd unit or root helper is installed for tunnels; the tunnel runs as a child of the
 API process and is stopped when the connection is closed or retargeted.
+
+The reverse connector runs in the same API process. It opens a loopback TCP listener on
+`CONNECT_PORT` only while a client control WebSocket is connected. Each accepted local
+CDP connection is paired with an outbound stream WebSocket from the client. The
+connector client scripts (`connect.sh`, `connect.ps1`, `connect.py`) and the `/connect`
+guide live in the app's static source and are embedded in `install.sh`; nginx proxies
+the WebSocket paths with `Upgrade`/`Connection` headers and a 12-hour read timeout.
 
 The generated test is a pytest-playwright file. It runs headless with
 `--tracing=retain-on-failure`, `--video=retain-on-failure` and
@@ -557,10 +633,26 @@ Chromium, Chrome, Edge, Firefox or WebKit.
   returned in status responses. Use a dedicated key for this app. Host keys are
   accepted on first use and pinned for later connections unless a known_hosts block is
   supplied. Password-based SSH authentication is not supported.
-- `API_TOKEN` and `VNC_PASSWORD` are generated at install time when left blank. Set them
-  explicitly in the deployment environment if clients and desktop users must keep the
-  same credentials across a reinstall or a rebuild of the root disk. The initial VNC
-  password is printed in the usage output; later changes are made at runtime.
+- The `/connect` guide is an owner-facing secret page: its HTTP Basic password
+  (`CONNECT_PASSWORD`, or `API_TOKEN` as a fallback) reveals the API token, the
+  connector token and the current known VNC password. Protect and rotate those values.
+  The app records the current VNC password in a mode-0600 state file under its data
+  directory (including changes made through `PUT /v1/desktop/vnc`) so the guide can
+  show it; the public status API and `/v1/desktop` do not return it.
+- The connector token (`CONNECT_TOKEN`) opens the browser bridge only, not the general
+  API. The public `/scripts/connect.*` files embed no credentials; the client prompts
+  for the token and stores it mode `0600` in the user's config directory. The loopback
+  bridge port (`CONNECT_PORT`) is not published. The connector uses outbound WebSockets
+  to the app's normal HTTPS endpoint, so it does not require a public IP or inbound
+  firewall rule on the user's computer.
+- A connector can drive the local browser's existing tabs and sessions. Only run it
+  with a dedicated browser profile the deployment is allowed to control. One control
+  session is active at a time; a new connection replaces the old one.
+- `API_TOKEN`, `VNC_PASSWORD`, `CONNECT_TOKEN` and `CONNECT_PASSWORD` are generated at
+  install time when left blank. Set them explicitly in the deployment environment if
+  clients and desktop users must keep the same credentials across a reinstall or a
+  rebuild of the root disk. The initial credentials are printed in the usage output;
+  later VNC changes are made at runtime.
 - The Chromium-family agent uses browser-use 0.13's action set; the Firefox/WebKit
   agent uses a constrained JSON action schema. Neither executes generated Python. The
   generated tests run as isolated code; that is a different trust boundary.
@@ -593,8 +685,10 @@ repair retries, the concurrent agent queue (different tabs run in parallel, the 
 tab stays ordered) and page watchers (baseline, price change, new-item count, preview
 and cursor pagination) with mocked execution where appropriate. They also cover the
 external-browser connection against a real headless Chrome CDP endpoint, credential
-redaction/validation and the SSH tunnel command/lifecycle. The engine deployment also
-exercises the real DeepSeek-compatible agent and test-runner user on KDE.
+redaction/validation, the SSH tunnel command/lifecycle, the protected connection
+guide/scripts, and the reverse WebSocket connector attaching a real headless Chrome
+through a temporary app server. The engine deployment also exercises the real
+DeepSeek-compatible agent and test-runner user on KDE.
 
 ## Limitations
 
@@ -609,6 +703,11 @@ exercises the real DeepSeek-compatible agent and test-runner user on KDE.
   it cannot isolate an attached browser from the user's other tabs, extensions or
   normal browsing. The app cannot read arbitrary files on the user's computer, so page
   uploads still need files copied to the mapped `/mnt/user-volume`.
+- The reverse connector is also Chrome-family/CDP only and one control session is
+  active at a time. Its client scripts require Python 3; Windows has a PowerShell
+  wrapper that finds it. Native Android Chrome cannot be attached; Termux + X11 +
+  Chromium is experimental. The connector stores its token in the client config
+  directory and the app stores no list of connected client devices.
 - AI test generation currently targets public flows. It does not hand the persistent
   browser's cookies or logins to generated tests. Use an agent task for authenticated
   flows or a dedicated test account.

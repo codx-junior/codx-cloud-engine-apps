@@ -132,6 +132,17 @@ class SshTunnelStatus(BaseModel):
     error: str = ""
 
 
+class ConnectorStatus(BaseModel):
+    enabled: bool = True
+    running: bool = False
+    control_connected: bool = False
+    port: int = 9333
+    streams: int = 0
+    pending: int = 0
+    error: str = ""
+    activity: str = ""
+
+
 class BrowserConnectionStatus(BaseModel):
     mode: str
     external: bool
@@ -140,6 +151,7 @@ class BrowserConnectionStatus(BaseModel):
     browser_running: bool = False
     ssh_available: bool = True
     ssh_tunnel: SshTunnelStatus | None = None
+    connector: ConnectorStatus | None = None
 
 
 class BrowserStatus(BaseModel):

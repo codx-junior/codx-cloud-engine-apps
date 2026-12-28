@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import re
 import signal
+from pathlib import Path
 
 from .config import Settings
 from .errors import AppError
@@ -14,6 +16,52 @@ VNC_PASSWORD_RE = re.compile(r"^[A-Za-z0-9]{6,8}$")
 
 def vnc_auth_enabled(settings: Settings) -> bool:
     return not settings.vnc_auth_disabled_file.exists()
+
+
+def _vnc_state_file(settings: Settings) -> Path:
+    return settings.data_dir / "vnc-auth-state.json"
+
+
+def current_vnc_password(settings: Settings) -> str:
+    """Return the current VNC password when the app can know it.
+
+    The installer records the initial value in the root-only app environment;
+    runtime changes through set_vnc_auth update a mode-0600 state file. The
+    password is used only by the password-protected connection guide. It is
+    not exposed by the public status API or /v1/desktop.
+    """
+
+    if not vnc_auth_enabled(settings):
+        return ""
+    try:
+        state = json.loads(_vnc_state_file(settings).read_text(encoding="utf-8"))
+        password = str(state.get("password") or "")
+        if password:
+            return password
+    except (OSError, ValueError, TypeError):
+        pass
+    if settings.vnc_password is not None:
+        return settings.vnc_password.get_secret_value()
+    return ""
+
+
+def _record_vnc_password(settings: Settings, password: str) -> None:
+    path = _vnc_state_file(settings)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps({"password": password}) + "\n",
+            encoding="utf-8",
+        )
+        with contextlib.suppress(OSError):
+            temporary.chmod(0o600)
+        temporary.replace(path)
+        with contextlib.suppress(OSError):
+            path.chmod(0o600)
+    except OSError:
+        # The connection guide simply shows "not available" if this write fails.
+        pass
 
 
 async def set_vnc_auth(
@@ -81,5 +129,5 @@ async def set_vnc_auth(
             f"VNC authentication update failed: {message or 'helper returned an error'}",
             status_code=502,
         )
+    _record_vnc_password(settings, "" if disabled else str(password or ""))
     return not disabled
-

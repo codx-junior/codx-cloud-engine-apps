@@ -20,6 +20,8 @@ from .agent import AgentService
 from .api import public_router, router
 from .browser import BrowserService
 from .config import Settings
+from .connect_routes import router as connect_router
+from .connector import ConnectorService
 from .db import Database, Store
 from .errors import AppError
 from .llm_guide import LLM_GUIDE
@@ -28,7 +30,7 @@ from .watchers import WatcherService
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.10.0"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
@@ -95,6 +97,8 @@ async def lifespan(app: FastAPI):
     database = await _open_database(settings)
     store = Store(database)
     browser = BrowserService(settings)
+    connector = ConnectorService(settings, browser)
+    browser.attach_connector(connector)
     agents = AgentService(settings, store, browser)
     tests = TestService(settings, store)
     watchers = WatcherService(settings, store, browser)
@@ -102,6 +106,7 @@ async def lifespan(app: FastAPI):
     app.state.database = database
     app.state.store = store
     app.state.browser = browser
+    app.state.connector = connector
     app.state.agents = agents
     app.state.tests = tests
     app.state.watchers = watchers
@@ -136,6 +141,7 @@ async def lifespan(app: FastAPI):
             autostart_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await autostart_task
+        await connector.close()
         await watchers.close()
         await agents.close()
         await tests.close()
@@ -150,8 +156,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=APP_VERSION,
         description=(
             "A persistent Debian KDE desktop with Playwright, a visible persistent browser "
-            "(or the user's own browser attached over CDP/VPN/SSH), natural-language agent "
-            "tasks and AI-generated Playwright tests."
+            "(or the user's own browser attached over CDP/VPN/SSH or the outbound "
+            "connector), natural-language agent tasks and AI-generated Playwright tests."
         ),
         lifespan=lifespan,
     )
@@ -195,6 +201,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(public_router)
     app.include_router(router)
+    app.include_router(connect_router)
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict[str, Any]:
