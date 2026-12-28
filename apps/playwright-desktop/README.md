@@ -18,6 +18,12 @@ team that wants a shared, always-on browser workstation.
   tabs are not guaranteed to survive a restart. One engine is active at a time, and
   switching engines restarts the browser. A human can log in or solve a CAPTCHA in the
   same browser the API and agent use.
+- **Attach your own browser**: instead of using the cloud browser, attach over Chrome
+  DevTools Protocol (CDP) to a browser already running on the user's computer. Reach it
+  through a VPN route, an existing tunnel, or an SSH local port-forward that the app
+  opens to the user's computer with a write-only private key. Commands, screenshots,
+  watchers and agent tasks then use the user's real tabs, cookies and profile, and
+  disconnecting never shuts that browser down.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
   handling, reading page text and screenshots. The browser screenshot button downloads
   a PNG.
@@ -63,6 +69,11 @@ speaks the chat-completions API; DeepSeek is the default:
 | `AI_MODEL` | `deepseek-flash` | Chat model used by the browser agent and test generator. |
 | `API_TOKEN` | generated | Bearer token for all `/v1` calls. Optional hidden secret; generated tokens are shown in the engine usage output. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |
+| `BROWSER_CDP_URL` | — | Optional CDP endpoint of an existing browser to attach to instead of launching one. Can also be configured at runtime with `PUT /v1/browser/connection`. |
+
+`BROWSER_CDP_URL` is the initial default when no saved browser connection exists. A
+connection saved at runtime through the control panel or API takes precedence after a
+restart.
 
 The VNC password can be changed after installation. In the app control panel open the
 **Desktop access** card, or call the authenticated API:
@@ -152,7 +163,10 @@ the volume first.
    embedded in the page (or open it in a new tab) and enter the VNC password to log into
    whatever services you need. Use the **Desktop access** card to set a new VNC password
    or disable VNC authentication.
-4. Use the control panel or API for agent tasks and Playwright tests.
+4. To drive a browser already running on your own computer, use the **Browser
+   connection** card: choose **My own browser**, start Chrome with
+   `--remote-debugging-port`, and give the app a VPN/CDP URL or an SSH tunnel.
+5. Use the control panel or API for agent tasks and Playwright tests.
 
 Alternatively, open the noVNC link directly. The KDE session and the persistent browser
 are independent of the control panel.
@@ -168,6 +182,8 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 | `GET /v1/desktop` | Desktop URL, link information and whether VNC authentication is enabled. |
 | `PUT /v1/desktop/vnc` | Set a new VNC password (`{"password":"..."}`) or disable VNC authentication (`{"disabled":true}`). |
 | `GET /v1/browser` | Persistent browser status, current engine, available engines, pages and command names. |
+| `GET /v1/browser/connection` | Managed/external mode, effective CDP URL and redacted SSH-tunnel status. |
+| `PUT /v1/browser/connection` | Save the managed browser choice, a direct CDP endpoint, or an SSH tunnel to the user's computer. |
 | `PUT /v1/browser/engine` | Select and switch the persistent browser engine (`chromium`, `chrome`, `msedge`, `firefox` or `webkit`). |
 | `POST /v1/browser/start` | Launch the persistent browser on the desktop. |
 | `POST /v1/browser/commands` | Run a Playwright command (`goto`, `click`, `fill`, `read_page`, `screenshot`, ...). |
@@ -218,6 +234,86 @@ that tab, while tasks on the same tab wait for each other. All controllers share
 same persistent profile and cookies. Switching the browser engine still waits for the
 active tasks because it restarts the browser. Tests run separately in isolated headless
 browsers and do not contend for the desktop browser.
+
+## Attach the user's own browser
+
+The cloud browser is still the default. For duties that already live in the user's
+browser session, the app can instead drive a Chrome-family browser running on the user's
+computer over CDP. Start a separate Chrome profile with remote debugging on that
+computer and keep it open:
+
+```bash
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-automation"
+```
+
+The app needs a network path to that debug port. All three routes use the same
+`PUT /v1/browser/connection` API:
+
+1. **VPN** — both sides can reach each other over the VPN; set `cdp_url` to the
+   computer's VPN address, for example `http://10.8.0.5:9222`.
+2. **Existing tunnel** — the user runs their own SSH or VPN tunnel and enters the
+   resulting CDP URL.
+3. **App-managed SSH tunnel** — the app runs
+   `ssh -N -L 127.0.0.1:<local_port>:<remote_host>:<remote_port> user@host` to the
+   user's computer with a write-only private key, then connects to its own localhost.
+
+Direct VPN or existing-tunnel configuration:
+
+```bash
+curl -sS -X PUT "$PW/v1/browser/connection" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"external","cdp_url":"http://10.8.0.5:9222"}'
+```
+
+App-managed SSH tunnel configuration:
+
+```bash
+curl -sS -X PUT "$PW/v1/browser/connection" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "mode":"external",
+    "ssh_tunnel":{
+      "host":"my-laptop.example.com",
+      "port":22,
+      "username":"me",
+      "private_key":"-----BEGIN OPENSSH PRIVATE KEY-----\n...",
+      "local_port":9222,
+      "remote_host":"127.0.0.1",
+      "remote_port":9222
+    }
+  }'
+```
+
+The app ignores `cdp_url` while an SSH tunnel is configured and connects to
+`http://127.0.0.1:<local_port>`. `private_key` is required on the first save and can be
+omitted on later edits to keep the saved key. It is stored mode `0600` under the
+session data directory and is never returned by the API. Password authentication is not
+supported; use a dedicated unencrypted key. `known_hosts` is optional. Without it, SSH
+uses `StrictHostKeyChecking=accept-new`, records the host key on first connection and
+then treats it as pinned; supply a known_hosts block to pin an expected key up front.
+Send `"known_hosts": ""` when changing to a different SSH host to clear the old pinned
+block and accept the new host on first use.
+
+`GET /v1/browser/connection` reports the mode, effective CDP URL and redacted tunnel
+state. `GET /v1/browser` also includes it, and its `engine` is `external` while the
+attachment is active. `POST /v1/browser/start` opens the tunnel if needed and attaches.
+Repointing, switching back to a managed browser or selecting a normal engine through
+`PUT /v1/browser/engine` stops the tunnel, disconnects from the user's browser and
+removes the saved SSH key.
+
+The user's browser keeps its real profile, history, cookies and open tabs. Closing or
+switching the app connection only disconnects the CDP controller; it does not shut that
+browser down. Commands, screenshots, page watchers and agent tasks all use the attached
+browser. A watcher's managed tab opens in that browser like any other tab. The app
+cannot read files on the user's computer; uploads still need files in the mapped
+`/mnt/user-volume` on the cloud desktop. Downloads from an attached browser stay in
+that computer's download folder rather than the app's cloud downloads directory.
+
+Prefer an official API, export, webhook, notification or connector when one exists.
+Use the attached browser for the user's own logged-in duties when no supported API
+covers the task. Do not try to defeat CAPTCHAs, access controls or anti-bot challenges,
+and do not automate where a site's terms prohibit it; report the block and stop for a
+human login or sanctioned integration.
 
 `AGENT_MAX_CONCURRENT_TASKS` (default `4`) caps how many agent tasks the service runs
 at once; extra tasks stay queued.
@@ -399,6 +495,12 @@ root-owned `set-vnc-auth` helper, reached by a narrow sudo rule. The new passwor
 passed over the helper's stdin, never on the sudo command line. Changes restart x11vnc
 so current noVNC sessions must reconnect.
 
+The browser connection feature uses the `openssh-client` package on the app host. The
+API process starts `ssh` with a fixed argument list, a key credential file owned by the
+app user and a `known_hosts` file under the session data directory. No separate
+systemd unit or root helper is installed for tunnels; the tunnel runs as a child of the
+API process and is stopped when the connection is closed or retargeted.
+
 The generated test is a pytest-playwright file. It runs headless with
 `--tracing=retain-on-failure`, `--video=retain-on-failure` and
 `--screenshot=only-on-failure`. Artifacts live under the test job's attempt folder.
@@ -445,6 +547,16 @@ Chromium, Chrome, Edge, Firefox or WebKit.
   `API_TOKEN`. Rotate the API token by updating the deployment environment and
   reinstalling/redeploying; changing it requires a service restart and invalidates the
   old token.
+- An attached browser is the user's own session. Its tabs, cookies, saved logins and
+  open pages are visible to anyone who can use the app's API token or noVNC. The app
+  does not close that browser, but the agent can navigate, click and type in the
+  allowed tabs. Only attach a browser and profile that the deployment is allowed to
+  control. Direct CDP URLs may be private and VPN-only by design; do not expose the
+  user's debug port or the app's API token to untrusted networks.
+- SSH tunnel private keys are write-only through the API, stored mode `0600`, and never
+  returned in status responses. Use a dedicated key for this app. Host keys are
+  accepted on first use and pinned for later connections unless a known_hosts block is
+  supplied. Password-based SSH authentication is not supported.
 - `API_TOKEN` and `VNC_PASSWORD` are generated at install time when left blank. Set them
   explicitly in the deployment environment if clients and desktop users must keep the
   same credentials across a reinstall or a rebuild of the root disk. The initial VNC
@@ -479,7 +591,9 @@ The tests cover authentication, request validation, the browser command API agai
 local page with real headless Chromium, screenshots, test-job generation/artifact flow,
 repair retries, the concurrent agent queue (different tabs run in parallel, the same
 tab stays ordered) and page watchers (baseline, price change, new-item count, preview
-and cursor pagination) with mocked execution where appropriate. The engine deployment also
+and cursor pagination) with mocked execution where appropriate. They also cover the
+external-browser connection against a real headless Chrome CDP endpoint, credential
+redaction/validation and the SSH tunnel command/lifecycle. The engine deployment also
 exercises the real DeepSeek-compatible agent and test-runner user on KDE.
 
 ## Limitations
@@ -490,6 +604,11 @@ exercises the real DeepSeek-compatible agent and test-runner user on KDE.
   Agent tasks on different tabs run concurrently through separate CDP controllers;
   tasks on the same tab are serialized. The controllers share the profile, so a human
   using the desktop can still race an API call on the same tab.
+- The attached-browser mode works with Chrome-family CDP endpoints. Firefox, WebKit and
+  other non-CDP browsers cannot be attached. The app takes over the existing context;
+  it cannot isolate an attached browser from the user's other tabs, extensions or
+  normal browsing. The app cannot read arbitrary files on the user's computer, so page
+  uploads still need files copied to the mapped `/mnt/user-volume`.
 - AI test generation currently targets public flows. It does not hand the persistent
   browser's cookies or logins to generated tests. Use an agent task for authenticated
   flows or a dedicated test account.

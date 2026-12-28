@@ -3,9 +3,15 @@ from __future__ import annotations
 import asyncio
 import http.server
 import json
+import os
+import shutil
+import signal
+import socket
 import sqlite3
+import subprocess
 import threading
 import time
+import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -90,6 +96,26 @@ async def _wait_watch_events(
             return events
         await asyncio.sleep(0.2)
     raise AssertionError(f"Expected at least {minimum} watch event(s), got {events}")
+
+
+def _free_tcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+async def _wait_for_cdp(port: int, *, timeout: float = 20) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    url = f"http://127.0.0.1:{port}/json/version"
+    last_error: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=0.5) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            last_error = exc
+            await asyncio.sleep(0.2)
+    raise AssertionError(f"CDP endpoint {url} did not become ready: {last_error}")
 
 
 class _SiteHandler(http.server.BaseHTTPRequestHandler):
@@ -309,6 +335,364 @@ def test_browser_engine_selection(tmp_path: Path):
                 )
                 assert selected.status_code == 200, selected.text
                 assert selected.json()["engine"] == "chromium"
+
+    asyncio.run(scenario())
+
+
+def test_browser_connection_configuration_and_redaction(tmp_path: Path):
+    fake_key = (
+        "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+        "not-a-real-key-but-the-app-only-checks-the-block\n"
+        "-----END OPENSSH PRIVATE KEY-----\n"
+    )
+    known_hosts = "my-laptop.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest\n"
+
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                initial = await client.get("/v1/browser/connection", headers=AUTH)
+                assert initial.status_code == 200, initial.text
+                assert initial.json()["mode"] == "managed"
+                assert initial.json()["external"] is False
+                assert initial.json()["ssh_tunnel"] is None
+
+                bad_url = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={"mode": "external", "cdp_url": "file:///etc/passwd"},
+                )
+                assert bad_url.status_code == 422
+                assert bad_url.json()["error"]["code"] == "invalid_cdp_url"
+
+                missing_target = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={"mode": "external", "cdp_url": ""},
+                )
+                assert missing_target.status_code == 422
+                assert missing_target.json()["error"]["code"] == "invalid_browser_connection"
+
+                ssh_without_key = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={
+                        "mode": "external",
+                        "ssh_tunnel": {
+                            "host": "my-laptop.example.com",
+                            "username": "me",
+                            "local_port": 9222,
+                        },
+                    },
+                )
+                assert ssh_without_key.status_code == 422
+                assert ssh_without_key.json()["error"]["code"] == "ssh_key_required"
+
+                direct = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={"mode": "external", "cdp_url": "http://10.8.0.5:9222"},
+                )
+                assert direct.status_code == 200, direct.text
+                assert direct.json()["effective_cdp_url"] == "http://10.8.0.5:9222"
+                assert direct.json()["ssh_tunnel"] is None
+                assert (
+                    await client.put(
+                        "/v1/browser/connection",
+                        headers=AUTH,
+                        json={"mode": "managed", "ssh_tunnel": {"host": "x", "username": "u"}},
+                    )
+                ).status_code == 422
+
+                configured = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={
+                        "mode": "external",
+                        "cdp_url": "",
+                        "ssh_tunnel": {
+                            "host": "my-laptop.example.com",
+                            "port": 2222,
+                            "username": "me",
+                            "private_key": fake_key,
+                            "known_hosts": known_hosts,
+                            "local_port": 9333,
+                            "remote_host": "127.0.0.1",
+                            "remote_port": 9222,
+                        },
+                    },
+                )
+                assert configured.status_code == 200, configured.text
+                tunnel = configured.json()["ssh_tunnel"]
+                assert configured.json()["mode"] == "external"
+                assert configured.json()["effective_cdp_url"] == "http://127.0.0.1:9333"
+                assert tunnel["configured"] is True
+                assert tunnel["running"] is False
+                assert tunnel["has_private_key"] is True
+                assert tunnel["host_key_verification"] == "pinned"
+                assert "PRIVATE KEY" not in configured.text
+                assert "AAAAC3NzaC1lZDI1NTE5" not in configured.text
+
+                key_file = tmp_path / "data" / "browser-tunnel" / "ssh_key"
+                saved_config = tmp_path / "data" / "browser-connection.json"
+                assert key_file.stat().st_mode & 0o777 == 0o600
+                assert "PRIVATE KEY" not in saved_config.read_text(encoding="utf-8")
+
+                # Editing host/port keeps the write-only key when no replacement is sent.
+                updated = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={
+                        "mode": "external",
+                        "ssh_tunnel": {
+                            "host": "my-laptop.example.com",
+                            "port": 22,
+                            "username": "me",
+                            "local_port": 9333,
+                        },
+                    },
+                )
+                assert updated.status_code == 200, updated.text
+                assert updated.json()["ssh_tunnel"]["has_private_key"] is True
+
+                browser = await client.get("/v1/browser", headers=AUTH)
+                assert browser.status_code == 200, browser.text
+                assert browser.json()["engine"] == "external"
+                assert browser.json()["connection"]["external"] is True
+                assert "external" in {row["id"] for row in browser.json()["engines"]}
+
+                # Selecting a managed browser profile is an explicit exit from
+                # the attached connection, and removing it removes its key.
+                switched = await client.put(
+                    "/v1/browser/engine",
+                    headers=AUTH,
+                    json={"engine": "chromium"},
+                )
+                assert switched.status_code == 200, switched.text
+                assert switched.json()["engine"] == "chromium"
+                assert switched.json()["connection"]["mode"] == "managed"
+                assert switched.json()["connection"]["ssh_tunnel"] is None
+                assert not key_file.exists()
+
+    asyncio.run(scenario())
+
+
+def test_browser_cdp_url_environment_default(tmp_path: Path):
+    async def scenario() -> None:
+        app = create_app(
+            _settings(tmp_path, browser_cdp_url="http://10.8.0.5:9222")
+        )
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                connection = await client.get("/v1/browser/connection", headers=AUTH)
+                assert connection.status_code == 200, connection.text
+                assert connection.json()["mode"] == "external"
+                assert connection.json()["cdp_url"] == "http://10.8.0.5:9222"
+                assert connection.json()["effective_cdp_url"] == "http://10.8.0.5:9222"
+
+    asyncio.run(scenario())
+
+
+def test_ssh_tunnel_command_uses_pinned_host_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import app.connection as connection
+
+    fake_key = "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----\n"
+    settings = _settings(tmp_path)
+    ssh = connection.SshTunnelConfig(
+        host="my-laptop.example.com",
+        username="me",
+        port=2222,
+        local_port=9333,
+        remote_host="127.0.0.1",
+        remote_port=9222,
+    )
+    connection.save_browser_connection(
+        settings,
+        connection.BrowserConnection(mode="external", ssh=ssh),
+        private_key=fake_key,
+    )
+    original_which = shutil.which
+    monkeypatch.setattr(
+        connection.shutil,
+        "which",
+        lambda name: "/usr/bin/ssh" if name == "ssh" else original_which(name),
+    )
+
+    command = connection.ssh_tunnel_command(settings, ssh)
+    assert command[0] == "/usr/bin/ssh"
+    assert "BatchMode=yes" in command
+    assert "ExitOnForwardFailure=yes" in command
+    assert "StrictHostKeyChecking=accept-new" in command
+    assert "127.0.0.1:9333:127.0.0.1:9222" in command
+    assert "-p" in command and command[command.index("-p") + 1] == "2222"
+    assert command[-1] == "me@my-laptop.example.com"
+    assert fake_key not in " ".join(command)
+
+    known_hosts = "my-laptop.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest\n"
+    connection.save_browser_connection(
+        settings,
+        connection.BrowserConnection(mode="external", ssh=ssh),
+        known_hosts=known_hosts,
+    )
+    pinned = connection.ssh_tunnel_command(settings, ssh)
+    assert "StrictHostKeyChecking=yes" in pinned
+    assert f"UserKnownHostsFile={tmp_path / 'data' / 'browser-tunnel' / 'known_hosts'}" in pinned
+
+    connection.save_browser_connection(
+        settings,
+        connection.BrowserConnection(mode="external", ssh=ssh),
+        known_hosts="",
+    )
+    assert "StrictHostKeyChecking=accept-new" in connection.ssh_tunnel_command(settings, ssh)
+
+
+def test_ssh_tunnel_process_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import app.connection as connection
+
+    local_port = _free_tcp_port()
+    stub = tmp_path / "fake-ssh"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import socket, sys, time\n"
+        "args = sys.argv[1:]\n"
+        "target = args[args.index('-L') + 1]\n"
+        "port = int(target.split(':')[1])\n"
+        "server = socket.socket()\n"
+        "server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "server.bind(('127.0.0.1', port))\n"
+        "server.listen()\n"
+        "while True:\n"
+        "    try:\n"
+        "        client, _ = server.accept()\n"
+        "        client.close()\n"
+        "    except Exception:\n"
+        "        time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    original_which = shutil.which
+    monkeypatch.setattr(
+        connection.shutil,
+        "which",
+        lambda name: str(stub) if name == "ssh" else original_which(name),
+    )
+
+    fake_key = "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----\n"
+    settings = _settings(tmp_path)
+    ssh = connection.SshTunnelConfig(
+        host="my-laptop.example.com",
+        username="me",
+        local_port=local_port,
+    )
+    connection.save_browser_connection(
+        settings,
+        connection.BrowserConnection(mode="external", ssh=ssh),
+        private_key=fake_key,
+    )
+
+    async def scenario() -> None:
+        tunnel = connection.SshTunnel(settings, ssh)
+        try:
+            await tunnel.start(timeout_seconds=5)
+            assert tunnel.alive
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", local_port),
+                timeout=2,
+            )
+            reader.feed_eof()
+            writer.close()
+            await writer.wait_closed()
+            await tunnel.stop()
+            assert not tunnel.alive
+        finally:
+            await tunnel.stop()
+
+    asyncio.run(scenario())
+
+
+def test_external_browser_attaches_over_cdp_and_survives_disconnect(
+    tmp_path: Path, site_url: str
+):
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        process: subprocess.Popen[bytes] | None = None
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                executable = app.state.browser.runtime.executable_path
+                port = _free_tcp_port()
+                try:
+                    process = subprocess.Popen(
+                        [
+                            str(executable),
+                            "--headless=new",
+                            "--no-sandbox",
+                            "--disable-dev-shm-usage",
+                            "--no-first-run",
+                            "--no-default-browser-check",
+                            f"--remote-debugging-port={port}",
+                            f"--user-data-dir={tmp_path / 'external-profile'}",
+                            "about:blank",
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    version = await _wait_for_cdp(port)
+                    assert version["Browser"].startswith("Chrome/") or "Chrome" in version["Browser"]
+
+                    configured = await client.put(
+                        "/v1/browser/connection",
+                        headers=AUTH,
+                        json={"mode": "external", "cdp_url": f"http://127.0.0.1:{port}"},
+                    )
+                    assert configured.status_code == 200, configured.text
+
+                    started = await client.post("/v1/browser/start", headers=AUTH)
+                    assert started.status_code == 200, started.text
+                    assert started.json()["browser_running"] is True
+                    assert started.json()["engine"] == "external"
+                    assert started.json()["connection"]["external"] is True
+
+                    goto = await client.post(
+                        "/v1/browser/commands",
+                        headers=AUTH,
+                        json={"command": "goto", "url": site_url, "wait_until": "load"},
+                    )
+                    assert goto.status_code == 200, goto.text
+                    assert goto.json()["page"]["title"] == "PW Test Page"
+
+                    switched = await client.put(
+                        "/v1/browser/engine",
+                        headers=AUTH,
+                        json={"engine": "chromium"},
+                    )
+                    assert switched.status_code == 200, switched.text
+                    assert switched.json()["engine"] == "chromium"
+                    assert switched.json()["connection"]["mode"] == "managed"
+                    assert process.poll() is None
+
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/json/list", timeout=2
+                    ) as response:
+                        targets = json.loads(response.read().decode("utf-8"))
+                    assert any(target.get("title") == "PW Test Page" for target in targets)
+                finally:
+                    if process is not None and process.poll() is None:
+                        try:
+                            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            try:
+                                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            process.wait(timeout=5)
 
     asyncio.run(scenario())
 

@@ -73,7 +73,7 @@
 </header>
 <main>
   <p class="intro">
-    A persistent Debian KDE desktop with a visible browser, Playwright automation, an AI browser agent and AI-generated Playwright tests.
+    A persistent Debian KDE desktop with a visible browser (or your own browser attached over a VPN/SSH tunnel), Playwright automation, an AI browser agent and AI-generated Playwright tests.
     Enter the API token from the engine deployment usage output. The initial VNC password is also in that usage output and can be changed below.
   </p>
 
@@ -114,6 +114,72 @@
       <div id="desktopEmbed" class="desktop-embed" hidden>
         <iframe id="desktopFrame" title="KDE desktop via noVNC" allow="clipboard-read; clipboard-write" allowfullscreen></iframe>
       </div>
+    </section>
+
+    <section class="card wide" id="connectionCard">
+      <h2>Browser connection</h2>
+      <p class="hint">Use the browser already running on your computer instead of launching a new cloud browser. Start Chrome with remote debugging, then let this app reach it directly through a VPN, an existing tunnel, or an SSH port-forward that this app opens to your computer. The app controls the existing tabs and profile and does not close your browser when it disconnects.</p>
+      <div class="statusline">
+        <span id="connectionState" class="pill">not checked</span>
+        <span id="connectionInfo" class="muted"></span>
+      </div>
+      <label for="connectionMode">Where does the browser run?</label>
+      <select id="connectionMode">
+        <option value="managed">Managed cloud browser (launch one here)</option>
+        <option value="external">My own browser (attach over CDP)</option>
+      </select>
+      <div id="connectionExternalFields" hidden>
+        <label for="connectionCdpUrl">CDP endpoint URL (use your VPN address, or leave blank when using the SSH tunnel)</label>
+        <input id="connectionCdpUrl" placeholder="http://10.8.0.5:9222 or http://127.0.0.1:9222">
+        <label class="check"><input id="connectionSsh" type="checkbox"> Open an SSH tunnel from this app to my computer</label>
+        <div id="connectionSshFields" hidden>
+          <div class="row">
+            <div style="flex:1 1 240px">
+              <label for="connectionSshHost">SSH host</label>
+              <input id="connectionSshHost" placeholder="my-laptop.example.com or 10.8.0.5">
+            </div>
+            <div style="flex:0 0 110px">
+              <label for="connectionSshPort">SSH port</label>
+              <input id="connectionSshPort" type="number" min="1" max="65535" value="22">
+            </div>
+            <div style="flex:1 1 180px">
+              <label for="connectionSshUser">SSH user</label>
+              <input id="connectionSshUser" placeholder="me">
+            </div>
+          </div>
+          <div class="row">
+            <div style="flex:0 0 150px">
+              <label for="connectionLocalPort">Local port</label>
+              <input id="connectionLocalPort" type="number" min="1024" max="65535" value="9222">
+            </div>
+            <div style="flex:1 1 220px">
+              <label for="connectionRemoteHost">Browser host on your computer</label>
+              <input id="connectionRemoteHost" value="127.0.0.1">
+            </div>
+            <div style="flex:0 0 150px">
+              <label for="connectionRemotePort">Browser debug port</label>
+              <input id="connectionRemotePort" type="number" min="1" max="65535" value="9222">
+            </div>
+          </div>
+          <label for="connectionSshKey">SSH private key (write-only; leave blank to keep the saved key)</label>
+          <textarea id="connectionSshKey" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+          <label for="connectionKnownHosts">SSH known_hosts (optional; leave blank to trust a new host on first use, then pin it)</label>
+          <textarea id="connectionKnownHosts" spellcheck="false" placeholder="my-laptop.example.com ssh-ed25519 AAAA..."></textarea>
+          <label class="check"><input id="connectionClearKnownHosts" type="checkbox"> Clear the saved SSH host key (use when moving to a different SSH host)</label>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="saveConnection">Save connection</button>
+        <span id="connectionMessage" class="muted"></span>
+      </div>
+      <details>
+        <summary>Quick start from your computer</summary>
+        <p class="muted" style="margin:10px 0 0">Start a separate Chrome profile with remote debugging on your computer (keep it open and sign in there):</p>
+        <pre>google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-automation"</pre>
+        <p class="muted" style="margin:10px 0 0">VPN route: give this server a route to your computer (for example both joined to the same VPN), then use <code>http://&lt;your-computer-vpn-address&gt;:9222</code> as the CDP URL. No SSH tunnel is needed.</p>
+        <p class="muted" style="margin:10px 0 0">SSH route: enable an SSH server on your computer and paste a dedicated key above. The app runs <code>ssh -N -L 127.0.0.1:9222:127.0.0.1:9222 user@host</code> from this server to your computer, then connects to its own localhost. Your computer only needs to accept SSH and serve the debug port on <code>127.0.0.1</code>. If you already have your own VPN or SSH tunnel that exposes the browser, leave the app's SSH option off and enter the reachable CDP URL.</p>
+        <p class="muted" style="margin:10px 0 0">Your real browser profile, cookies and logins stay on your computer. The app can still take screenshots and run agent tasks on the attached tabs, but it cannot read files from the cloud desktop that are not on a page. Respect each site's terms and use official APIs or exports when they exist.</p>
+      </details>
     </section>
 
     <section class="card wide">
@@ -219,7 +285,11 @@
     try {
       const data = await api("/v1/browser");
       setPill($("browserState"), data.browser_busy ? "busy" : data.browser_running ? "running" : "stopped", data.browser_running ? "ok" : "");
-      $("browserMessage").textContent = data.browser_busy && !data.browser_running ? "Starting or busy..." : "";
+      $("browserMessage").textContent = data.browser_busy && !data.browser_running
+        ? "Starting or busy..."
+        : data.connection && data.connection.external
+          ? "Driving the browser connected from your computer."
+          : "";
       clear($("pages"));
       for (const page of data.pages || []) {
         const li = document.createElement("li");
@@ -228,6 +298,7 @@
       }
       refreshAgentSessions(data.pages || []);
       refreshBrowserEngines(data);
+      refreshConnection(data.connection);
     } catch (error) {
       setPill($("browserState"), "error", "bad");
       $("browserMessage").textContent = error.message;
@@ -251,9 +322,16 @@
     const select = $("browserEngine");
     select.replaceChildren(
       ...engines.map((engine) => {
-        const suffix = engine.id === "chromium" ? " (default)" : engine.available ? "" : " (unavailable)";
+        const suffix =
+          engine.id === "external"
+            ? " (connected)"
+            : engine.id === "chromium"
+              ? " (default)"
+              : engine.available
+                ? ""
+                : " (unavailable)";
         const option = new Option(engine.label + suffix, engine.id);
-        option.disabled = !engine.available;
+        option.disabled = !engine.available || engine.id === "external";
         return option;
       }),
     );
@@ -262,12 +340,93 @@
 
     const testSelect = $("testBrowser");
     const current = testSelect.value || "chromium";
-    const available = engines.filter((engine) => engine.available);
+    const available = engines.filter((engine) => engine.available && engine.id !== "external");
     testSelect.replaceChildren(
       ...available.map((engine) => new Option(engine.id === "chromium" ? engine.label + " (default)" : engine.label, engine.id)),
     );
     testSelect.value = Array.from(testSelect.options).some((option) => option.value === current) ? current : "chromium";
     testSelect.disabled = available.length === 0;
+  }
+
+  let connectionDirty = false;
+  let connectionLoaded = false;
+
+  function connectionExternalVisible() {
+    const external = $("connectionMode").value === "external";
+    $("connectionExternalFields").hidden = !external;
+    $("connectionSshFields").hidden = !external || !$("connectionSsh").checked;
+  }
+
+  function markConnectionDirty() {
+    connectionDirty = true;
+  }
+
+  function setConnectionStatus(connection, force) {
+    if (!connection) return;
+    const ssh = connection.ssh_tunnel;
+    const external = connection.mode === "external";
+    if (!external) {
+      setPill($("connectionState"), "managed cloud browser", "");
+      $("connectionInfo").textContent = "A browser launched by this app on the KDE desktop.";
+    } else if (ssh && ssh.error) {
+      setPill($("connectionState"), "SSH tunnel error", "bad");
+      $("connectionInfo").textContent = ssh.error;
+    } else if (ssh && ssh.running) {
+      setPill($("connectionState"), "connected browser · SSH tunnel running", "ok");
+      $("connectionInfo").textContent = ssh.username + "@" + ssh.host + " → " + ssh.local_url;
+    } else {
+      const connected = connection.browser_running;
+      setPill(
+        $("connectionState"),
+        connected ? "connected browser running" : "connected browser",
+        connected ? "ok" : "",
+      );
+      $("connectionInfo").textContent = connection.effective_cdp_url
+        ? "CDP endpoint: " + connection.effective_cdp_url
+        : "Connect a browser or save an SSH tunnel.";
+    }
+    if (!force && connectionLoaded) return;
+    connectionLoaded = true;
+    $("connectionMode").value = external ? "external" : "managed";
+    $("connectionCdpUrl").value = connection.cdp_url || "";
+    if (ssh) {
+      $("connectionSsh").checked = true;
+      $("connectionSshHost").value = ssh.host || "";
+      $("connectionSshPort").value = ssh.port || 22;
+      $("connectionSshUser").value = ssh.username || "";
+      $("connectionLocalPort").value = ssh.local_port || 9222;
+      $("connectionRemoteHost").value = ssh.remote_host || "127.0.0.1";
+      $("connectionRemotePort").value = ssh.remote_port || 9222;
+    } else {
+      $("connectionSsh").checked = false;
+    }
+    $("connectionSshKey").value = "";
+    $("connectionKnownHosts").value = "";
+    $("connectionClearKnownHosts").checked = false;
+    $("connectionSshKey").placeholder = ssh && ssh.has_private_key
+      ? "Saved key will be reused; paste a new key only to replace it"
+      : "-----BEGIN OPENSSH PRIVATE KEY-----";
+    $("connectionKnownHosts").placeholder = ssh && ssh.host_key_verification === "pinned"
+      ? "Host key is pinned; paste a replacement known_hosts only if the host changed"
+      : "my-laptop.example.com ssh-ed25519 AAAA...";
+    connectionExternalVisible();
+  }
+
+  async function refreshConnection(connection) {
+    if (!token) return;
+    try {
+      const data = connection || (await api("/v1/browser/connection"));
+      const force = !connectionLoaded;
+      if (!connectionDirty) setConnectionStatus(data, force);
+      else {
+        const ssh = data.ssh_tunnel;
+        setPill($("connectionState"), data.mode === "external" ? "connected browser" : "managed cloud browser", "");
+        $("connectionInfo").textContent = ssh && ssh.running ? "SSH tunnel running" : "";
+      }
+    } catch (error) {
+      setPill($("connectionState"), "error", "bad");
+      $("connectionInfo").textContent = error.message;
+    }
   }
 
   function setVncEnabled(enabled) {
@@ -302,7 +461,10 @@
 
   $("saveToken").addEventListener("click", async () => {
     setToken(tokenInput.value, true);
+    connectionDirty = false;
+    connectionLoaded = false;
     await refreshBrowser();
+    await refreshConnection();
     await refreshDesktop();
   });
 
@@ -334,6 +496,73 @@
     } catch (error) {
       $("browserEngineMessage").textContent = error.message;
       $("applyBrowserEngine").disabled = false;
+    }
+  });
+
+  $("connectionMode").addEventListener("change", () => {
+    connectionExternalVisible();
+    markConnectionDirty();
+  });
+  $("connectionSsh").addEventListener("change", () => {
+    connectionExternalVisible();
+    markConnectionDirty();
+  });
+  $("connectionClearKnownHosts").addEventListener("change", markConnectionDirty);
+  for (const id of [
+    "connectionCdpUrl",
+    "connectionSshHost",
+    "connectionSshPort",
+    "connectionSshUser",
+    "connectionLocalPort",
+    "connectionRemoteHost",
+    "connectionRemotePort",
+    "connectionSshKey",
+    "connectionKnownHosts",
+  ]) {
+    $(id).addEventListener("input", markConnectionDirty);
+  }
+
+  $("saveConnection").addEventListener("click", async () => {
+    const mode = $("connectionMode").value;
+    const external = mode === "external";
+    const sshEnabled = external && $("connectionSsh").checked;
+    const body = {
+      mode,
+      cdp_url: $("connectionCdpUrl").value.trim(),
+    };
+    if (sshEnabled) {
+      body.ssh_tunnel = {
+        host: $("connectionSshHost").value.trim(),
+        port: Number($("connectionSshPort").value) || 22,
+        username: $("connectionSshUser").value.trim(),
+        local_port: Number($("connectionLocalPort").value) || 9222,
+        remote_host: $("connectionRemoteHost").value.trim() || "127.0.0.1",
+        remote_port: Number($("connectionRemotePort").value) || 9222,
+      };
+      const key = $("connectionSshKey").value.trim();
+      if (key) body.ssh_tunnel.private_key = key;
+      const knownHosts = $("connectionKnownHosts").value.trim();
+      if (knownHosts) body.ssh_tunnel.known_hosts = knownHosts;
+      else if ($("connectionClearKnownHosts").checked) body.ssh_tunnel.known_hosts = "";
+    }
+    if (external && !body.cdp_url && !sshEnabled) {
+      $("connectionMessage").textContent = "Enter a CDP endpoint URL, or enable the SSH tunnel.";
+      return;
+    }
+    $("connectionMessage").textContent = "Saving the browser connection...";
+    $("saveConnection").disabled = true;
+    try {
+      const result = await api("/v1/browser/connection", { method: "PUT", body });
+      connectionDirty = false;
+      setConnectionStatus(result, true);
+      $("connectionMessage").textContent = external
+        ? "Connection saved. Start the browser to attach; an already-running browser is reconnected."
+        : "Managed cloud browser selected. Start it when ready.";
+      await refreshBrowser();
+    } catch (error) {
+      $("connectionMessage").textContent = error.message;
+    } finally {
+      $("saveConnection").disabled = false;
     }
   });
 

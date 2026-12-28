@@ -87,7 +87,7 @@ fi
   xvfb x11vnc xauth x11-utils x11-xkb-utils xkb-data \
   novnc websockify nginx \
   python3 python3-venv python3-pip \
-  curl ca-certificates openssl sudo \
+  curl ca-certificates openssl sudo openssh-client \
   dbus dbus-x11 xdg-utils \
   fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
   libatomic1 libgl1 libegl1 libgl1-mesa-dri
@@ -182,6 +182,7 @@ escape_env_value() {
   printf 'AI_MODEL="%s"\n' "$(escape_env_value "$EFF_AI_MODEL")"
   printf 'BROWSER_HEADLESS="false"\n'
   printf 'BROWSER_AUTOSTART="%s"\n' "$(escape_env_value "$BROWSER_AUTOSTART")"
+  printf 'BROWSER_CDP_URL="%s"\n' "$(escape_env_value "${BROWSER_CDP_URL:-}")"
   printf 'DATA_DIR="%s"\n' "$(escape_env_value "$DATA_DIR")"
   printf 'TESTS_DIR="%s"\n' "$(escape_env_value "$TESTS_DIR")"
   printf 'TEST_RUNNER_USER="%s"\n' "$(escape_env_value "$RUNNER_USER")"
@@ -683,6 +684,7 @@ Model: $EFF_AI_MODEL at $EFF_AI_BASE_URL
 Model API key: stored as an engine secret in $CONF_DIR/app.env; this value is not printed
 Desktop geometry: $GEOMETRY
 Persistent browser: ${BROWSER_AUTOSTART} autostart on display :1; shared by the API, agent and noVNC
+Browser connection: managed locally by default; attach VPN/SSH-tunneled browser via PUT /v1/browser/connection
 Test runner: $RUNNER_USER via $APP_HOME/bin/run-test (isolated headless browser)
 Session root: $SESSION_ROOT
 Data: $DATA_DIR

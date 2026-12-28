@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     browser_start_timeout_seconds: float = Field(default=60, gt=0, le=300)
     browser_command_timeout_ms: int = Field(default=30_000, ge=100, le=120_000)
     max_command_timeout_ms: int = Field(default=120_000, ge=100, le=300_000)
+    # Attach to an already-running browser (for example the user's own Chrome
+    # over a VPN or SSH forward) instead of launching one in the cloud. The
+    # same setting can be changed at runtime through /v1/browser/connection.
+    browser_cdp_url: str | None = None
     page_text_max_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
     page_links_max: int = Field(default=200, ge=0, le=2_000)
 
@@ -92,4 +96,9 @@ class Settings(BaseSettings):
     @field_validator("browser_executable_path")
     @classmethod
     def _blank_executable_is_none(cls, value: str | None) -> str | None:
+        return value.strip() if value and value.strip() else None
+
+    @field_validator("browser_cdp_url")
+    @classmethod
+    def _blank_cdp_url_is_none(cls, value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None

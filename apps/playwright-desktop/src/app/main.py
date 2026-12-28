@@ -28,7 +28,7 @@ from .watchers import WatcherService
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
@@ -149,8 +149,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Playwright Desktop",
         version=APP_VERSION,
         description=(
-            "A persistent Debian KDE desktop with Playwright, a visible persistent Chromium "
-            "browser, natural-language agent tasks and AI-generated Playwright tests."
+            "A persistent Debian KDE desktop with Playwright, a visible persistent browser "
+            "(or the user's own browser attached over CDP/VPN/SSH), natural-language agent "
+            "tasks and AI-generated Playwright tests."
         ),
         lifespan=lifespan,
     )

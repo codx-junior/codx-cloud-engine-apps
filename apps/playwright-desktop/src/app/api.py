@@ -13,6 +13,7 @@ from .agent import AgentService
 from .browser import BrowserService
 from .browsers import get_engine
 from .config import Settings
+from .connection import BrowserConnection, SshTunnelConfig
 from .db import AgentTaskRow, Store, TestJobRow, WatcherRow
 from .desktop import set_vnc_auth, vnc_auth_enabled
 from .errors import AppError
@@ -23,6 +24,8 @@ from .schemas import (
     AgentTaskOut,
     BrowserCommand,
     BrowserCommandResponse,
+    BrowserConnectionStatus,
+    BrowserConnectionUpdate,
     BrowserStatus,
     BrowserEngineUpdate,
     COMMAND_NAMES,
@@ -87,6 +90,7 @@ def _browser_status_out(state: dict[str, Any]) -> BrowserStatus:
         commands=COMMAND_NAMES,
         engine=state["engine"],
         engines=state["engines"],
+        connection=state.get("connection"),
     )
 
 
@@ -327,6 +331,43 @@ async def update_desktop_vnc(
 @router.get("/browser", response_model=BrowserStatus)
 async def browser_status(browser: Annotated[BrowserService, Depends(_browser)]) -> BrowserStatus:
     return _browser_status_out(await browser.status())
+
+
+@router.get("/browser/connection", response_model=BrowserConnectionStatus)
+async def browser_connection_status(
+    browser: Annotated[BrowserService, Depends(_browser)],
+) -> BrowserConnectionStatus:
+    return BrowserConnectionStatus(**browser.connection_status())
+
+
+@router.put("/browser/connection", response_model=BrowserConnectionStatus)
+async def browser_connection_update(
+    payload: BrowserConnectionUpdate,
+    store: Annotated[Store, Depends(_store)],
+    browser: Annotated[BrowserService, Depends(_browser)],
+) -> BrowserConnectionStatus:
+    if await store.count_active_agent_tasks() > 0:
+        raise AppError(
+            "task_busy",
+            "Agent tasks are queued or running. Change the browser connection after they finish.",
+            status_code=409,
+        )
+    ssh = None
+    if payload.ssh_tunnel is not None:
+        ssh = SshTunnelConfig(
+            host=payload.ssh_tunnel.host,
+            username=payload.ssh_tunnel.username,
+            port=payload.ssh_tunnel.port,
+            local_port=payload.ssh_tunnel.local_port,
+            remote_host=payload.ssh_tunnel.remote_host,
+            remote_port=payload.ssh_tunnel.remote_port,
+        )
+    view = await browser.update_connection(
+        BrowserConnection(mode=payload.mode, cdp_url=payload.cdp_url, ssh=ssh),
+        private_key=payload.ssh_tunnel.private_key if payload.ssh_tunnel else None,
+        known_hosts=payload.ssh_tunnel.known_hosts if payload.ssh_tunnel else None,
+    )
+    return BrowserConnectionStatus(**view)
 
 
 @router.post("/browser/start", response_model=BrowserStatus)

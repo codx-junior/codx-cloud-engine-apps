@@ -22,6 +22,18 @@ from .browsers import (
     write_selected_engine,
 )
 from .config import Settings, USER_FILES_ROOT
+from .connection import (
+    BrowserConnection,
+    SshTunnel,
+    connection_view,
+    effective_cdp_url,
+    load_browser_connection,
+    restore_connection_files,
+    save_browser_connection,
+    snapshot_connection_files,
+    ssh_available,
+    validate_connection,
+)
 from .errors import AppError, conflict, not_found
 from .schemas import (
     BrowserCommand,
@@ -129,10 +141,18 @@ class AgentBrowserView:
 class PersistentBrowser:
     """One visible, persistent Chromium profile shared by the desktop, API and agent."""
 
-    def __init__(self, settings: Settings, runtime: PlaywrightRuntime, engine: BrowserEngine) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        runtime: PlaywrightRuntime,
+        engine: BrowserEngine,
+        *,
+        cdp_url: str | None = None,
+    ) -> None:
         self.settings = settings
         self.runtime = runtime
         self.engine = engine
+        self._external_url = cdp_url
         self._session: Any = None
         self._pw_browser: Any = None
         self._context: Any = None
@@ -151,13 +171,15 @@ class PersistentBrowser:
 
     @property
     def supports_browser_use(self) -> bool:
-        return self.engine.use_browser_use
+        return bool(self._external_url) or self.engine.use_browser_use
 
     @property
     def alive(self) -> bool:
         if not self._started:
             return False
         try:
+            if self._external_url:
+                return bool(self._pw_browser and self._pw_browser.is_connected())
             if self._context is not None:
                 browser = self._context.browser
                 return bool(browser and browser.is_connected())
@@ -191,6 +213,9 @@ class PersistentBrowser:
             return
         if self._started:
             await self.close()
+        if self._external_url:
+            await self._start_external()
+            return
 
         data_dir: Path = self.settings.data_dir
         profile_dir = self._profile_dir()
@@ -255,14 +280,70 @@ class PersistentBrowser:
         self._refresh_pages()
         logger.info("%s persistent browser started (%s pages)", self.engine.label, len(self._pages))
 
+    async def _start_external(self) -> None:
+        """Attach to a browser we do not own (the user's own Chrome over a tunnel).
+
+        The app drives the existing tabs and profile through CDP. It must never
+        shut that browser down when the connection is closed.
+        """
+
+        from browser_use import BrowserProfile, BrowserSession
+
+        url = str(self._external_url or "")
+        downloads_dir = self.settings.data_dir / "downloads"
+        downloads_dir.mkdir(parents=True, exist_ok=True)
+        session: Any = None
+        pw_browser: Any = None
+        try:
+            pw_browser = await asyncio.wait_for(
+                self.runtime.chromium.connect_over_cdp(url, timeout=30_000),
+                timeout=self.settings.browser_start_timeout_seconds,
+            )
+            profile = BrowserProfile(
+                cdp_url=url,
+                keep_alive=False,
+                downloads_path=str(downloads_dir),
+                highlight_elements=False,
+                enable_default_extensions=False,
+                block_ip_addresses=False,
+            )
+            session = BrowserSession(browser_profile=profile)
+            await asyncio.wait_for(
+                session.start(),
+                timeout=self.settings.browser_start_timeout_seconds,
+            )
+        except Exception:
+            if session is not None:
+                with contextlib.suppress(Exception):
+                    await session.stop()
+            if pw_browser is not None:
+                with contextlib.suppress(Exception):
+                    await pw_browser.close()
+            raise
+        self._pw_browser = pw_browser
+        self._session = session
+        self._cdp_url = url
+        self._started = True
+        self._refresh_pages()
+        logger.info(
+            "Attached to external %s browser at %s (%s pages)",
+            self.engine.label,
+            url,
+            len(self._pages),
+        )
+
     async def close(self) -> None:
         self._started = False
         session, self._session = self._session, None
         pw_browser, self._pw_browser = self._pw_browser, None
         context, self._context = self._context, None
+        external = bool(self._external_url)
         if session is not None:
             with contextlib.suppress(Exception):
-                await session.kill()
+                if external:
+                    await session.stop()
+                else:
+                    await session.kill()
         if context is not None:
             with contextlib.suppress(Exception):
                 await context.close()
@@ -529,6 +610,7 @@ class PersistentBrowser:
             downloads_path=str(self.settings.data_dir / "downloads"),
             highlight_elements=False,
             enable_default_extensions=False,
+            block_ip_addresses=False,
         )
         session = BrowserSession(browser_profile=profile)
         try:
@@ -704,6 +786,9 @@ class BrowserService:
         self.runtime = PlaywrightRuntime(settings)
         self._browser: PersistentBrowser | None = None
         self._engine = get_engine(read_selected_engine(settings))
+        self._connection = load_browser_connection(settings)
+        self._tunnel: SshTunnel | None = None
+        self._tunnel_key: tuple[Any, ...] | None = None
         self._lock = asyncio.Lock()
         self.active_agent_tasks: set[str] = set()
         self._page_locks: dict[int, asyncio.Lock] = {}
@@ -724,8 +809,22 @@ class BrowserService:
     def engine(self) -> BrowserEngine:
         return self._engine
 
+    @property
+    def connection(self) -> BrowserConnection:
+        return self._connection
+
     def engine_list(self) -> list[dict[str, Any]]:
-        return [engine_info(engine, self.runtime) for engine in SUPPORTED_ENGINES.values()]
+        rows = [engine_info(engine, self.runtime) for engine in SUPPORTED_ENGINES.values()]
+        if self._connection.mode == "external":
+            rows.append(
+                {
+                    "id": "external",
+                    "label": "Connected browser",
+                    "available": True,
+                    "supports_agent": True,
+                }
+            )
+        return rows
 
     async def start(self) -> None:
         await self.runtime.start()
@@ -749,6 +848,45 @@ class BrowserService:
         if browser is not None:
             with contextlib.suppress(Exception):
                 await browser.close()
+        await self._stop_tunnel_locked()
+
+    async def _stop_tunnel_locked(self) -> None:
+        tunnel, self._tunnel = self._tunnel, None
+        self._tunnel_key = None
+        if tunnel is not None:
+            with contextlib.suppress(Exception):
+                await tunnel.stop()
+
+    def _tunnel_config_key(self) -> tuple[Any, ...] | None:
+        ssh = self._connection.ssh
+        if self._connection.mode != "external" or ssh is None:
+            return None
+        return (
+            ssh.host,
+            ssh.username,
+            ssh.port,
+            ssh.local_port,
+            ssh.remote_host,
+            ssh.remote_port,
+        )
+
+    async def _ensure_tunnel_locked(self) -> str:
+        """Start the configured SSH forward when needed and return the CDP URL."""
+
+        connection = self._connection
+        if connection.mode != "external":
+            return ""
+        if connection.ssh is None:
+            return connection.cdp_url
+        key = self._tunnel_config_key()
+        if self._tunnel is not None and self._tunnel_key != key:
+            await self._stop_tunnel_locked()
+        if self._tunnel is None:
+            self._tunnel = SshTunnel(self.settings, connection.ssh)
+            self._tunnel_key = key
+        if not self._tunnel.alive:
+            await self._tunnel.start()
+        return effective_cdp_url(connection)
 
     async def _ensure_browser_locked(self) -> PersistentBrowser:
         browser = self._browser
@@ -756,7 +894,21 @@ class BrowserService:
             return browser
         if browser is not None:
             await self._close_browser_locked()
-        browser = PersistentBrowser(self.settings, self.runtime, self._engine)
+        cdp_url = None
+        if self._connection.mode == "external":
+            cdp_url = await self._ensure_tunnel_locked()
+            if not cdp_url:
+                raise AppError(
+                    "browser_connection_invalid",
+                    "The external browser has no reachable CDP endpoint.",
+                    status_code=409,
+                )
+        browser = PersistentBrowser(
+            self.settings,
+            self.runtime,
+            self._engine,
+            cdp_url=cdp_url,
+        )
         try:
             await browser.start()
         except Exception:
@@ -781,6 +933,8 @@ class BrowserService:
         try:
             try:
                 await self._ensure_browser_locked()
+            except AppError:
+                raise
             except Exception as exc:
                 raise AppError(
                     "browser_start_failed",
@@ -800,6 +954,8 @@ class BrowserService:
             try:
                 try:
                     browser = await self._ensure_browser_locked()
+                except AppError:
+                    raise
                 except Exception as exc:
                     raise AppError(
                         "browser_start_failed",
@@ -820,6 +976,8 @@ class BrowserService:
             async with self._lock:
                 try:
                     browser = await self._ensure_browser_locked()
+                except AppError:
+                    raise
                 except Exception as exc:
                     raise AppError(
                         "browser_start_failed",
@@ -851,7 +1009,16 @@ class BrowserService:
         browser = self._browser
         running = bool(browser is not None and browser.alive)
         busy = self.busy
-        engine = {"engine": self._engine.id, "engines": self.engine_list()}
+        engine = {
+            "engine": "external" if self._connection.mode == "external" else self._engine.id,
+            "engines": self.engine_list(),
+            "connection": connection_view(
+                self.settings,
+                self._connection,
+                tunnel=self._tunnel,
+                browser_running=running,
+            ),
+        }
         if not running or browser is None:
             return {
                 "browser_running": running,
@@ -890,6 +1057,74 @@ class BrowserService:
         finally:
             self._lock.release()
 
+    def connection_status(self) -> dict[str, Any]:
+        browser = self._browser
+        return connection_view(
+            self.settings,
+            self._connection,
+            tunnel=self._tunnel,
+            browser_running=bool(browser is not None and browser.alive),
+        )
+
+    async def update_connection(
+        self,
+        connection: BrowserConnection,
+        *,
+        private_key: str | None = None,
+        known_hosts: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the browser connection, keeping old working settings on failure."""
+
+        validated = validate_connection(connection)
+        if validated.ssh is not None and not ssh_available():
+            raise AppError(
+                "ssh_unavailable",
+                "The OpenSSH client is not installed on the Playwright Desktop server.",
+                status_code=409,
+            )
+        if self.active_agent_tasks or self._lock.locked():
+            raise conflict(
+                "task_busy",
+                "The browser is in use. Change the browser connection after the current task finishes.",
+            )
+
+        await self._lock.acquire()
+        previous = self._connection
+        snapshot = snapshot_connection_files(self.settings)
+        was_running = bool(self._browser is not None and self._browser.alive)
+        had_browser = self._browser is not None
+        try:
+            if had_browser:
+                await self._close_browser_locked()
+            else:
+                await self._stop_tunnel_locked()
+            try:
+                self._connection = save_browser_connection(
+                    self.settings,
+                    validated,
+                    private_key=private_key,
+                    known_hosts=known_hosts,
+                )
+                if was_running:
+                    await self._ensure_browser_locked()
+            except Exception as exc:
+                await self._close_browser_locked()
+                restore_connection_files(self.settings, snapshot)
+                self._connection = previous
+                if was_running:
+                    with contextlib.suppress(Exception):
+                        await self._ensure_browser_locked()
+                if isinstance(exc, AppError):
+                    raise
+                raise AppError(
+                    "browser_connection_failed",
+                    f"The browser connection could not be applied: {self._safe_error(exc)}",
+                    status_code=502,
+                ) from None
+            return self.connection_status()
+        finally:
+            self._lock.release()
+
     async def change_engine(self, engine_id: str) -> None:
         try:
             new_engine = get_engine(engine_id)
@@ -903,6 +1138,52 @@ class BrowserService:
             )
         if self.active_agent_tasks or self._lock.locked():
             raise conflict("task_busy", "The browser is in use. Switch browsers after the current task finishes.")
+
+        if self._connection.mode == "external":
+            # Picking a local browser profile is also the way out of the
+            # attached (external) connection when the caller only knows the
+            # browser-engine route, such as the portal's profile selector.
+            await self._lock.acquire()
+            previous_engine = self._engine
+            previous_connection = self._connection
+            snapshot = snapshot_connection_files(self.settings)
+            was_running = bool(self._browser is not None and self._browser.alive)
+            had_browser = self._browser is not None
+            try:
+                if had_browser:
+                    await self._close_browser_locked()
+                else:
+                    await self._stop_tunnel_locked()
+                self._connection = save_browser_connection(
+                    self.settings,
+                    BrowserConnection(
+                        mode="managed",
+                        cdp_url=previous_connection.cdp_url if previous_connection.ssh is None else "",
+                    ),
+                )
+                self._engine = new_engine
+                write_selected_engine(self.settings, engine_id)
+                if was_running:
+                    try:
+                        await self._ensure_browser_locked()
+                    except Exception as exc:
+                        await self._close_browser_locked()
+                        restore_connection_files(self.settings, snapshot)
+                        self._connection = previous_connection
+                        self._engine = previous_engine
+                        write_selected_engine(self.settings, previous_engine.id)
+                        with contextlib.suppress(Exception):
+                            await self._ensure_browser_locked()
+                        if isinstance(exc, AppError):
+                            raise
+                        raise AppError(
+                            "browser_start_failed",
+                            f"{new_engine.label} could not be started: {self._safe_error(exc)}",
+                            status_code=502,
+                        ) from None
+            finally:
+                self._lock.release()
+            return
 
         await self._lock.acquire()
         previous = self._engine
@@ -1058,6 +1339,8 @@ class BrowserService:
                 return browser
             try:
                 return await self._ensure_browser_locked()
+            except AppError:
+                raise
             except Exception as exc:
                 raise AppError(
                     "browser_start_failed",

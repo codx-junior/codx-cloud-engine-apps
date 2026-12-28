@@ -5,6 +5,8 @@ This API exposes:
 - a persistent Debian KDE desktop in the browser;
 - one persistent, visible browser controlled through Playwright (Chromium, Chrome, Edge,
   Firefox or WebKit);
+- the option to attach to the user's own running browser over CDP, including through a
+  VPN route or an SSH tunnel opened by this app to the user's computer;
 - page watchers that evaluate a CSS or JavaScript extractor in the persistent browser
   and report value changes as events;
 - natural-language agent tasks on that persistent browser;
@@ -41,8 +43,9 @@ example to log in or solve a CAPTCHA).
 
 ## 2. Persistent browser commands
 
-There is one active persistent browser at a time. Chromium is the default; Chrome,
-Edge, Firefox and WebKit are also available. Each engine keeps a separate profile, so
+There is one active browser at a time. By default it is a managed persistent browser
+launched on the cloud desktop. Chromium is the default; Chrome, Edge, Firefox and WebKit
+are also available. Each engine keeps a separate profile, so
 logins, cookies and profile data survive API restarts and engine switches; open tabs
 may not. A human using noVNC and an API client drive the same browser, so coordinate
 with the person at the desktop.
@@ -83,7 +86,83 @@ address the tab you mean. `GET /v1/browser` reports `browser_busy: true` while a
 tasks are running and still lists the open pages. Engine switching waits for active
 agent tasks because it restarts the browser.
 
-No raw CDP endpoint is exposed.
+No raw CDP endpoint is exposed by this app itself.
+
+### Attach the user's own browser
+
+Instead of launching a cloud browser, the app can drive a browser already running on
+the user's computer. This is the preferred path when a site is already logged in on
+that computer, when the user's own profile matters, or when a local browser is the
+supported way to reach the site.
+
+The app connects to the browser's Chrome DevTools Protocol (CDP) endpoint. There are
+three ways to make that endpoint reachable:
+
+1. **VPN route** — put the user's computer and this app on a network that can reach
+   each other, then use the computer's VPN address as the CDP URL.
+2. **Existing tunnel** — the user runs their own SSH or VPN tunnel and enters the
+   resulting local CDP URL.
+3. **App-managed SSH tunnel** — the app opens an SSH local port-forward to the user's
+   computer with a write-only private key, then connects to its own localhost.
+
+On the user's computer, start a dedicated Chrome profile with remote debugging and
+keep it open:
+
+    google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/chrome-automation"
+
+Then configure the connection:
+
+    GET /v1/browser/connection
+    PUT /v1/browser/connection
+    {
+      "mode": "external",
+      "cdp_url": "http://10.8.0.5:9222",
+      "ssh_tunnel": null
+    }
+
+For the app-managed SSH tunnel use `mode: "external"` with either a blank `cdp_url` or
+the direct URL as a fallback, plus:
+
+    {
+      "mode": "external",
+      "ssh_tunnel": {
+        "host": "my-laptop.example.com",
+        "port": 22,
+        "username": "me",
+        "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\\n...",
+        "local_port": 9222,
+        "remote_host": "127.0.0.1",
+        "remote_port": 9222
+      }
+    }
+
+The private key is write-only and never returned by `GET`. Authentication is key-only
+(no password prompt); use a dedicated unencrypted key. `known_hosts` is optional: when
+omitted, the first connection trusts the host key on first use and pins it in the
+app's data directory; supply a known_hosts block to pin an expected key.
+Send an empty `known_hosts` string when moving to a different SSH host to clear the
+previous pinned host key.
+
+The app starts the tunnel when the browser connection starts. A tunnel or CDP failure
+returns `ssh_tunnel_failed`, `ssh_unavailable` or `browser_start_failed` with a readable
+message. Closing or switching the connection disconnects the CDP controller but does
+not shut down the user's browser. Tab commands, screenshots, watchers and agent tasks
+all operate on the attached browser's existing profile and cookies. The app cannot
+read local files on the user's computer; uploads still use files under
+`/mnt/user-volume` on the cloud desktop (if that volume is mapped).
+
+Selecting a normal managed browser engine through `PUT /v1/browser/engine` exits the
+external connection and returns to a cloud browser profile. To keep a direct CDP URL
+for later, include it when saving the managed connection; SSH private keys are removed
+when the external connection is replaced without a tunnel.
+
+### Prefer supported access
+
+Check for an official API, export, webhook, RSS feed, email notification or native
+connector before automating a page. Use the browser for the user's own logged-in duties
+when no supported API covers the task. Do not attempt to defeat CAPTCHAs, access
+controls or anti-bot challenges, and do not automate where a site's terms prohibit it;
+report the block and ask for a human login or a sanctioned integration.
 
 ## 3. Page watchers
 

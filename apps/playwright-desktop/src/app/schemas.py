@@ -117,6 +117,31 @@ class BrowserEngineInfo(BaseModel):
     supports_agent: bool
 
 
+class SshTunnelStatus(BaseModel):
+    configured: bool
+    running: bool
+    host: str
+    port: int
+    username: str
+    local_port: int
+    local_url: str
+    remote_host: str
+    remote_port: int
+    has_private_key: bool
+    host_key_verification: str
+    error: str = ""
+
+
+class BrowserConnectionStatus(BaseModel):
+    mode: str
+    external: bool
+    cdp_url: str = ""
+    effective_cdp_url: str = ""
+    browser_running: bool = False
+    ssh_available: bool = True
+    ssh_tunnel: SshTunnelStatus | None = None
+
+
 class BrowserStatus(BaseModel):
     browser_running: bool
     browser_busy: bool
@@ -126,10 +151,28 @@ class BrowserStatus(BaseModel):
     commands: list[str]
     engine: str
     engines: list[BrowserEngineInfo]
+    connection: BrowserConnectionStatus | None = None
 
 
 class BrowserEngineUpdate(StrictModel):
     engine: str = Field(min_length=1, max_length=40)
+
+
+class SshTunnelUpdate(StrictModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=22, ge=1, le=65_535)
+    username: str = Field(min_length=1, max_length=128)
+    private_key: str | None = None
+    known_hosts: str | None = None
+    local_port: int = Field(default=9222, ge=1_024, le=65_535)
+    remote_host: str = Field(default="127.0.0.1", min_length=1, max_length=255)
+    remote_port: int = Field(default=9222, ge=1, le=65_535)
+
+
+class BrowserConnectionUpdate(StrictModel):
+    mode: Literal["managed", "external"]
+    cdp_url: str = Field(default="", max_length=4_096)
+    ssh_tunnel: SshTunnelUpdate | None = None
 
 
 class VncAuthUpdate(StrictModel):
