@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.exc import OperationalError
 
+from .ai_settings import apply_saved_ai_settings
 from .agent import AgentService
 from .api import public_router, router
 from .browser import BrowserService
@@ -30,7 +31,7 @@ from .watchers import WatcherService
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "0.10.1"
+APP_VERSION = "0.11.0"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
@@ -151,6 +152,7 @@ async def lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()  # type: ignore[call-arg]
+    apply_saved_ai_settings(settings)
     app = FastAPI(
         title="Playwright Desktop",
         version=APP_VERSION,

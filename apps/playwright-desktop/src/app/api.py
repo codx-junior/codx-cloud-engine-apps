@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, 
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from .ai_settings import ai_settings_status, save_ai_settings
 from .agent import AgentService
 from .browser import BrowserService
 from .browsers import get_engine
@@ -22,6 +23,8 @@ from .schemas import (
     AgentTaskCreate,
     AgentTaskListResponse,
     AgentTaskOut,
+    AiSettingsStatus,
+    AiSettingsUpdate,
     BrowserCommand,
     BrowserCommandResponse,
     BrowserConnectionStatus,
@@ -368,6 +371,28 @@ async def browser_connection_update(
         known_hosts=payload.ssh_tunnel.known_hosts if payload.ssh_tunnel else None,
     )
     return BrowserConnectionStatus(**view)
+
+
+@router.get("/ai", response_model=AiSettingsStatus)
+async def get_ai_settings(
+    settings: Annotated[Settings, Depends(_settings)],
+) -> AiSettingsStatus:
+    return AiSettingsStatus(**ai_settings_status(settings))
+
+
+@router.put("/ai", response_model=AiSettingsStatus)
+async def update_ai_settings(
+    payload: AiSettingsUpdate,
+    settings: Annotated[Settings, Depends(_settings)],
+) -> AiSettingsStatus:
+    return AiSettingsStatus(
+        **save_ai_settings(
+            settings,
+            base_url=payload.base_url,
+            model=payload.model,
+            api_key=payload.api_key,
+        )
+    )
 
 
 @router.post("/browser/start", response_model=BrowserStatus)

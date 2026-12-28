@@ -185,6 +185,21 @@ external connection and returns to a cloud browser profile. To keep a direct CDP
 for later, include it when saving the managed connection; SSH private keys are removed
 when the external connection is replaced without a tunnel.
 
+### Runtime AI settings
+
+The OpenAI-compatible model endpoint, model id and API key can be changed without
+redeploying:
+
+    GET /v1/ai
+    PUT /v1/ai
+    {"base_url":"https://api.deepseek.com/v1","model":"deepseek-flash","api_key":"..."}
+
+`api_key` is optional on update; omit it to keep the saved key. `GET /v1/ai` returns
+the current base URL/model, whether a key is configured, and whether the values come
+from `saved` runtime settings or the deployment `environment`. Saved settings apply to
+new agent tasks and generated tests immediately and persist on the session data volume,
+overriding the environment after a restart. The API never returns the key.
+
 ### Prefer supported access
 
 Check for an official API, export, webhook, RSS feed, email notification or native

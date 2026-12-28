@@ -187,6 +187,19 @@ class BrowserConnectionUpdate(StrictModel):
     ssh_tunnel: SshTunnelUpdate | None = None
 
 
+class AiSettingsUpdate(StrictModel):
+    base_url: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    api_key: str | None = None
+
+
+class AiSettingsStatus(BaseModel):
+    base_url: str
+    model: str
+    api_key_configured: bool
+    source: str
+
+
 class VncAuthUpdate(StrictModel):
     password: str | None = Field(
         default=None,

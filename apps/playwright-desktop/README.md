@@ -42,6 +42,10 @@ team that wants a shared, always-on browser workstation.
   Each task can select an open tab/session. Tasks in different tabs run concurrently
   in the same persistent browser (each with its own agent controller); tasks on the
   same tab are queued and run in order.
+- **Runtime AI settings**: the control panel can change the OpenAI-compatible base URL,
+  model id and API key without redeploying. The key is write-only and stored mode `0600`
+  on the session data volume; saved values override the deployment environment on
+  restart.
 - **AI-generated pytest-playwright tests**: an OpenAI-compatible model writes a test,
   the app runs it in an isolated headless browser under an unprivileged Unix user, and
   feeds failures back to the model for a bounded number of repair attempts. Failure
@@ -80,6 +84,13 @@ speaks the chat-completions API; DeepSeek is the default:
 | `CONNECT_PASSWORD` | generated | HTTP Basic password for the `/connect` guide. The guide can show the API token, connector token and current VNC password. |
 | `CONNECT_PORT` | `9333` | Loopback port on the app server used by the reverse browser bridge. |
 | `CONNECT_ENABLED` | `true` | Set to `false` to disable the outbound connector and `/scripts/connect.*` endpoints. |
+
+`AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` are the deployment defaults. They can be
+changed at runtime from the control panel or `PUT /v1/ai`; the saved override lives in
+`ai-settings.json` on the session data directory (mode `0600`, including the API key)
+and takes precedence over the environment after a restart. The API never returns the
+key, only whether one is configured. Provider-specific API keys remain the owner's
+responsibility; the app does not test or bill them.
 
 `BROWSER_CDP_URL` is the initial default when no saved browser connection exists. A
 connection saved at runtime through the control panel or API takes precedence after a
@@ -197,6 +208,8 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 | `GET /v1/browser` | Persistent browser status, current engine, available engines, pages and command names. |
 | `GET /v1/browser/connection` | Managed/external mode, effective CDP URL and redacted SSH-tunnel status. |
 | `PUT /v1/browser/connection` | Save the managed browser choice, a direct CDP endpoint, or an SSH tunnel to the user's computer. |
+| `GET /v1/ai` | Current AI base URL, model, whether an API key is configured, and whether the values come from saved settings or the environment. |
+| `PUT /v1/ai` | Change the AI base URL/model and optionally replace the write-only API key. |
 | `GET /connect` | Password-protected (HTTP Basic) connection guide with tokens and one-line client commands. |
 | `GET /scripts/connect.sh` | POSIX client installer/launcher for Linux, macOS, ChromeOS Linux and Termux. |
 | `GET /scripts/connect.ps1` | Windows PowerShell client launcher. |
@@ -649,6 +662,11 @@ Chromium, Chrome, Edge, Firefox or WebKit.
 - A connector can drive the local browser's existing tabs and sessions. Only run it
   with a dedicated browser profile the deployment is allowed to control. One control
   session is active at a time; a new connection replaces the old one.
+- Runtime AI settings are write-only for the API key: `GET /v1/ai` returns only whether
+  a key is configured. The saved override stores the key in mode-0600
+  `ai-settings.json` on the data directory, so anyone who can read the app data or make
+  authenticated API calls can use or replace that AI credential. Use a dedicated key
+  when possible and remove the app data when decommissioning the deployment.
 - `API_TOKEN`, `VNC_PASSWORD`, `CONNECT_TOKEN` and `CONNECT_PASSWORD` are generated at
   install time when left blank. Set them explicitly in the deployment environment if
   clients and desktop users must keep the same credentials across a reinstall or a
@@ -687,9 +705,10 @@ tab stays ordered) and page watchers (baseline, price change, new-item count, pr
 and cursor pagination) with mocked execution where appropriate. They also cover the
 external-browser connection against a real headless Chrome CDP endpoint, credential
 redaction/validation, the SSH tunnel command/lifecycle, the protected connection
-guide/scripts, and the reverse WebSocket connector attaching a real headless Chrome
-through a temporary app server. The engine deployment also exercises the real
-DeepSeek-compatible agent and test-runner user on KDE.
+guide/scripts, runtime AI-settings persistence/redaction, and the reverse WebSocket
+connector attaching a real headless Chrome through a temporary app server. The engine
+deployment also exercises the real DeepSeek-compatible agent and test-runner user on
+KDE.
 
 ## Limitations
 

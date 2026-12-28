@@ -760,6 +760,107 @@ def test_public_url_is_used_in_connector_scripts(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def test_runtime_ai_settings_persist_and_keep_the_key_write_only(tmp_path: Path):
+    async def scenario() -> None:
+        settings = _settings(
+            tmp_path,
+            ai_base_url="https://api.deepseek.com/v1",
+            ai_api_key="sk-environment-secret",
+            ai_model="deepseek-flash",
+        )
+        app = create_app(settings)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                initial = await client.get("/v1/ai", headers=AUTH)
+                assert initial.status_code == 200, initial.text
+                assert initial.json() == {
+                    "base_url": "https://api.deepseek.com/v1",
+                    "model": "deepseek-flash",
+                    "api_key_configured": True,
+                    "source": "environment",
+                }
+                assert "sk-environment-secret" not in initial.text
+
+                invalid_url = await client.put(
+                    "/v1/ai",
+                    headers=AUTH,
+                    json={
+                        "base_url": "file:///etc/passwd",
+                        "model": "deepseek-flash",
+                    },
+                )
+                assert invalid_url.status_code == 422
+                assert invalid_url.json()["error"]["code"] == "invalid_ai_settings"
+
+                updated = await client.put(
+                    "/v1/ai",
+                    headers=AUTH,
+                    json={
+                        "base_url": "https://gateway.example.com/v1/",
+                        "model": "codx-junior-chat",
+                        "api_key": "sk-saved-secret",
+                    },
+                )
+                assert updated.status_code == 200, updated.text
+                assert updated.json() == {
+                    "base_url": "https://gateway.example.com/v1",
+                    "model": "codx-junior-chat",
+                    "api_key_configured": True,
+                    "source": "saved",
+                }
+                assert "sk-saved-secret" not in updated.text
+                assert settings.ai_base_url == "https://gateway.example.com/v1"
+                assert settings.ai_model == "codx-junior-chat"
+                assert settings.ai_api_key.get_secret_value() == "sk-saved-secret"
+
+                saved_file = tmp_path / "data" / "ai-settings.json"
+                assert saved_file.stat().st_mode & 0o777 == 0o600
+                assert "sk-saved-secret" in saved_file.read_text(encoding="utf-8")
+
+                keep_key = await client.put(
+                    "/v1/ai",
+                    headers=AUTH,
+                    json={
+                        "base_url": "https://gateway.example.com/v1",
+                        "model": "deepseek-new",
+                    },
+                )
+                assert keep_key.status_code == 200, keep_key.text
+                assert settings.ai_api_key.get_secret_value() == "sk-saved-secret"
+                assert settings.ai_model == "deepseek-new"
+
+        # A new instance with the same data directory applies the saved override.
+        restarted_settings = _settings(
+            tmp_path,
+            ai_base_url="https://api.deepseek.com/v1",
+            ai_api_key="sk-environment-secret",
+            ai_model="deepseek-flash",
+        )
+        restarted = create_app(restarted_settings)
+        assert restarted.state.settings.ai_base_url == "https://gateway.example.com/v1"
+        assert restarted.state.settings.ai_model == "deepseek-new"
+        assert restarted.state.settings.ai_api_key.get_secret_value() == "sk-saved-secret"
+
+    asyncio.run(scenario())
+
+
+def test_control_panel_exposes_ai_settings():
+    html = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "app"
+        / "static"
+        / "index.html"
+    ).read_text(encoding="utf-8")
+    assert "AI settings" in html
+    assert 'id="aiBaseUrl"' in html
+    assert 'id="aiModel"' in html
+    assert 'id="aiApiKey"' in html
+    assert 'id="saveAi"' in html
+    assert 'id="toggleAiKey"' in html
+
+
 def test_ssh_tunnel_command_uses_pinned_host_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import app.connection as connection
 

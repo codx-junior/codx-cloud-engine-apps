@@ -199,6 +199,28 @@
       </details>
     </section>
 
+    <section class="card wide" id="aiCard">
+      <h2>AI settings</h2>
+      <p class="hint">Model endpoint used by browser agent tasks and generated Playwright tests. Changing these values applies immediately to new tasks and is saved on the persistent session data directory. The API key is write-only: it is never returned after saving.</p>
+      <div class="statusline">
+        <span id="aiState" class="pill">not checked</span>
+        <span id="aiMessage" class="muted"></span>
+      </div>
+      <label for="aiBaseUrl">OpenAI-compatible API base URL</label>
+      <input id="aiBaseUrl" placeholder="https://api.deepseek.com/v1" spellcheck="false" autocomplete="off">
+      <label for="aiModel">Model id</label>
+      <input id="aiModel" placeholder="deepseek-flash" spellcheck="false" autocomplete="off">
+      <label for="aiApiKey">API key (leave blank to keep the saved key)</label>
+      <div class="row">
+        <input id="aiApiKey" type="password" autocomplete="new-password" placeholder="Paste an API key" spellcheck="false">
+        <button id="toggleAiKey" class="secondary" type="button">Show</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="saveAi">Save AI settings</button>
+        <span class="muted">Saved values override the deployment environment on restart.</span>
+      </div>
+    </section>
+
     <section class="card wide">
       <h2>Desktop access</h2>
       <p class="hint">The noVNC connection uses the VNC password. Set a new one here at any time; changing it disconnects current noVNC sessions. The password field is hidden by default.</p>
@@ -447,6 +469,28 @@
     }
   }
 
+  async function refreshAi() {
+    if (!token) return;
+    try {
+      const data = await api("/v1/ai");
+      $("aiBaseUrl").value = data.base_url || "";
+      $("aiModel").value = data.model || "";
+      $("aiApiKey").value = "";
+      $("aiApiKey").type = "password";
+      $("toggleAiKey").textContent = "Show";
+      $("aiApiKey").placeholder = data.api_key_configured
+        ? "Saved key is set; leave blank to keep it"
+        : "Paste an API key";
+      setPill($("aiState"), data.source === "saved" ? "AI settings saved" : "AI from environment", "ok");
+      $("aiMessage").textContent = data.api_key_configured
+        ? "API key configured (write-only)."
+        : "No API key is configured.";
+    } catch (error) {
+      setPill($("aiState"), "error", "bad");
+      $("aiMessage").textContent = error.message;
+    }
+  }
+
   function setVncEnabled(enabled) {
     $("vncDisable").checked = !enabled;
     $("vncPassword").disabled = !enabled;
@@ -483,6 +527,7 @@
     connectionLoaded = false;
     await refreshBrowser();
     await refreshConnection();
+    await refreshAi();
     await refreshDesktop();
   });
 
@@ -581,6 +626,36 @@
       $("connectionMessage").textContent = error.message;
     } finally {
       $("saveConnection").disabled = false;
+    }
+  });
+
+  $("toggleAiKey").addEventListener("click", () => {
+    const input = $("aiApiKey");
+    const showing = input.type === "text";
+    input.type = showing ? "password" : "text";
+    $("toggleAiKey").textContent = showing ? "Show" : "Hide";
+  });
+
+  $("saveAi").addEventListener("click", async () => {
+    const baseUrl = $("aiBaseUrl").value.trim();
+    const model = $("aiModel").value.trim();
+    const apiKey = $("aiApiKey").value.trim();
+    if (!baseUrl || !model) {
+      $("aiMessage").textContent = "Enter the API base URL and model id.";
+      return;
+    }
+    const body = { base_url: baseUrl, model };
+    if (apiKey) body.api_key = apiKey;
+    $("saveAi").disabled = true;
+    $("aiMessage").textContent = "Saving AI settings...";
+    try {
+      await api("/v1/ai", { method: "PUT", body });
+      await refreshAi();
+      $("aiMessage").textContent = "AI settings saved. New tasks use them immediately.";
+    } catch (error) {
+      $("aiMessage").textContent = error.message;
+    } finally {
+      $("saveAi").disabled = false;
     }
   });
 
@@ -868,6 +943,7 @@
 
   setToken(token, false);
   refreshBrowser();
+  refreshAi();
   refreshDesktop();
   setInterval(refreshBrowser, 15000);
 })();
