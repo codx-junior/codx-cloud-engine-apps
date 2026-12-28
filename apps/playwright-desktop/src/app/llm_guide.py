@@ -318,6 +318,12 @@ and cookies. Tasks that pass the same `page_id` are queued and run serially. The
 selected tab is used for the task, and completed tasks from that same tab are kept as
 text context. Poll:
 
+Tasks without `page_id` start in the browser tab that reports itself visible/focused.
+The agent is instructed to act only in the deployment's active browser (the Connected
+browser when external mode is active), not to use a hidden browser or HTTP fetcher, and
+not to navigate to URLs that merely appeared in previous context. To open a new tab,
+ask for it explicitly in the task; the agent creates it in the same active browser.
+
 When the account volume is mapped to `/mnt/user-volume`, the agent can upload files
 from that folder through a page's file input by passing their absolute path to the
 `upload_file` action (for example `/mnt/user-volume/Chat/photo.png`). It must not read

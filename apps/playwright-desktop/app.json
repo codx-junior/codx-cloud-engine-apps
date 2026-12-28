@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "playwright-desktop",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "name": "Playwright Desktop",
   "category": "Dev",
   "description": "A persistent Debian KDE desktop with Playwright, a visible browser, page watchers, AI browser agent and generated tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; attach your own Chrome over CDP, SSH, VPN or the NAT-friendly reverse connector; run concurrent tab tasks; share sessions over noVNC; isolated test runs.",

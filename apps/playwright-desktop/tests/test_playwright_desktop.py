@@ -224,6 +224,113 @@ def test_agent_instructions_expose_the_account_volume():
     assert USER_FILES_ROOT == "/mnt/user-volume"
     assert USER_FILES_ROOT in API_INSTRUCTIONS
     assert "upload_file" in API_INSTRUCTIONS
+    assert "Connected browser" in API_INSTRUCTIONS
+    assert "new-tab option" in API_INSTRUCTIONS
+    assert "Do not substitute an HTTP" in API_INSTRUCTIONS
+
+
+def test_browser_use_agent_uses_active_browser_without_auto_navigation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import browser_use
+    import app.agent as agent_module
+
+    captured: dict[str, Any] = {}
+
+    class FakeHistory:
+        usage = None
+
+        def number_of_steps(self) -> int:
+            return 1
+
+        def is_done(self) -> bool:
+            return True
+
+        def final_result(self) -> str:
+            return "done"
+
+        def errors(self) -> list[str]:
+            return []
+
+    class FakeAgent:
+        def __init__(self, **kwargs: Any) -> None:
+            captured.update(kwargs)
+            self.agent_directory = tmp_path / "fake-agent"
+
+        async def run(self, **_kwargs: Any) -> FakeHistory:
+            return FakeHistory()
+
+    class FakeBrowser:
+        is_attached = True
+        supports_browser_use = True
+        session = object()
+
+    monkeypatch.setattr(browser_use, "Agent", FakeAgent)
+    monkeypatch.setattr(agent_module, "make_browser_use_llm", lambda _settings: None)
+    monkeypatch.setattr(agent_module, "install_browser_use_scheme_guard", lambda: None)
+
+    async def scenario() -> None:
+        result = await agent_module.run_browser_task(
+            _settings(tmp_path),
+            FakeBrowser(),
+            task_id="task-1",
+            input_text="Open a new tab to https://example.com/.",
+            previous=[],
+            max_steps=2,
+            timeout_seconds=5,
+        )
+        assert result.status == "completed"
+
+    asyncio.run(scenario())
+    assert captured["directly_open_url"] is False
+    assert "Connected browser on their own computer" in captured["task"]
+    assert "new-tab option" in captured["extend_system_message"]
+
+
+def test_select_visible_page_prefers_focused_tab(tmp_path: Path):
+    from app.browser import BrowserService, PersistentBrowser
+    from app.browsers import get_engine
+
+    class FakePage:
+        def __init__(self, state: dict[str, bool]) -> None:
+            self.state = state
+
+        async def evaluate(self, _script: str) -> dict[str, bool]:
+            return self.state
+
+    async def scenario() -> None:
+        service = BrowserService(_settings(tmp_path))
+        browser = PersistentBrowser(
+            service.settings,
+            service.runtime,
+            get_engine("chromium"),
+        )
+        pages = {
+            1: FakePage({"visible": False, "focused": False}),
+            2: FakePage({"visible": True, "focused": False}),
+            3: FakePage({"visible": True, "focused": True}),
+        }
+        browser._pages = pages  # type: ignore[assignment]
+        browser._page_ids = {id(page): page_id for page_id, page in pages.items()}  # type: ignore[assignment]
+        browser._active_page_id = 1
+        browser._started = True
+
+        def no_refresh() -> None:
+            return None
+
+        synced: list[int] = []
+
+        async def fake_sync() -> None:
+            synced.append(int(browser._active_page_id or 0))
+
+        browser._refresh_pages = no_refresh  # type: ignore[method-assign]
+        browser._sync_agent_focus = fake_sync  # type: ignore[method-assign]
+        selected = await browser.select_visible_page()
+        assert selected == 3
+        assert browser._active_page_id == 3
+        assert synced == [3]
+
+    asyncio.run(scenario())
 
 
 def test_extract_python_code_strips_deepseek_dsml():

@@ -51,9 +51,20 @@ def install_browser_use_scheme_guard() -> None:
 
 
 API_INSTRUCTIONS = f"""
-You are operating through an HTTP API that exposes a real, persistent browser on a
-visible KDE desktop. A human may log in and watch the same browser through noVNC.
+You are operating through an HTTP API that exposes one real, active browser: the
+visible persistent browser on the cloud desktop, or the user's own Connected browser
+when the deployment is attached to their computer. A human may watch or control that
+same browser.
 
+- Always act in this active browser. Never start a separate browser, use a hidden
+  browser, or switch browser connections yourself. When the task says to open a new
+  tab, create it in this same browser (use the browser's navigate action with the
+  new-tab option), continue working in it, and leave it open for the user. Otherwise
+  use the active tab unless the request names a different open tab. Do not close tabs
+  or take over unrelated tabs.
+- Perform web visits only through the browser's own actions. Do not substitute an HTTP
+  fetcher, search API, or another client for the browser, and do not navigate to a URL
+  solely because it appeared in earlier context or background information.
 - The browser profile, cookies and open tabs persist while the service is running. A
   service restart keeps logins but may lose tabs. Do not log out, close the browser,
   change passwords, alter security settings, make purchases, or send
@@ -67,9 +78,9 @@ visible KDE desktop. A human may log in and watch the same browser through noVNC
 - Do not try to defeat CAPTCHAs, access controls or anti-bot challenges, and do not
   automate where a site's terms prohibit it. Report the block and stop for a human
   login or a sanctioned integration instead.
-- The browser may be attached to the user's own computer over a VPN or SSH tunnel.
-  Stay inside the tab and accounts named by the request; do not close the user's
-  browser, unrelated tabs or saved sessions.
+- The browser may be attached to the user's own computer over a VPN, SSH tunnel, or
+  reverse connector. Stay inside the tab and accounts named by the request; never
+  close the user's browser, unrelated tabs, or saved sessions.
 - Prefer the browser's search action with DuckDuckGo or Bing. Avoid Google and Brave
   search pages: they commonly return CAPTCHAs on this network.
 - When the client asks for images, include direct image URLs from the sources in your
@@ -155,6 +166,16 @@ async def run_browser_task(
     timeout_seconds: float,
 ) -> AgentResult:
     prompt = build_task_prompt(input_text, previous, context_chars=settings.agent_context_chars)
+    if getattr(browser, "is_attached", False):
+        prompt = (
+            "Active browser: the user's Connected browser on their own computer. "
+            "Operate only in this browser and the tab/account named by the request.\n\n"
+            + prompt
+        )
+    else:
+        prompt = (
+            "Active browser: the managed cloud browser for this deployment.\n\n" + prompt
+        )
     if not getattr(browser, "supports_browser_use", True):
         from .playwright_agent import run_playwright_task
 
@@ -178,6 +199,10 @@ async def run_browser_task(
             task=prompt,
             llm=make_browser_use_llm(settings),
             browser_session=browser.session,
+            # The task prompt also carries earlier conversation and account context.
+            # Let the model choose the requested tab/navigation instead of
+            # automatically navigating the current tab to a URL found in that text.
+            directly_open_url=False,
             use_vision=False,
             use_judge=False,
             max_failures=settings.agent_max_failures,

@@ -42,6 +42,10 @@ team that wants a shared, always-on browser workstation.
   Each task can select an open tab/session. Tasks in different tabs run concurrently
   in the same persistent browser (each with its own agent controller); tasks on the
   same tab are queued and run in order.
+- Unbound agent tasks start in the tab the browser reports as visible/focused. The
+  agent is instructed to act only in the active browser (the Connected browser when
+  attached), not to fetch pages outside it, and not to auto-navigate to URLs that only
+  appear in earlier context. New-tab requests are created in that same browser.
 - **Runtime AI settings**: the control panel can change the OpenAI-compatible base URL,
   model id and API key without redeploying. The key is write-only and stored mode `0600`
   on the session data volume; saved values override the deployment environment on

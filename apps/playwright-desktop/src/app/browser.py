@@ -129,6 +129,10 @@ class AgentBrowserView:
         return self._browser.supports_browser_use
 
     @property
+    def is_attached(self) -> bool:
+        return self._browser.is_attached
+
+    @property
     def session(self) -> Any:
         if self._session is not None:
             return self._session
@@ -172,6 +176,10 @@ class PersistentBrowser:
     @property
     def supports_browser_use(self) -> bool:
         return bool(self._external_url) or self.engine.use_browser_use
+
+    @property
+    def is_attached(self) -> bool:
+        return bool(self._external_url)
 
     @property
     def alive(self) -> bool:
@@ -426,7 +434,7 @@ class PersistentBrowser:
         if page is None:
             raise AppError("page_not_found", f"No open page has id {page_id}.", status_code=404)
         self._active_page_id = page_id
-        if self.engine.use_browser_use:
+        if self.supports_browser_use:
             await self._sync_agent_focus()
         else:
             with contextlib.suppress(Exception):
@@ -542,6 +550,47 @@ class PersistentBrowser:
         matches = [page_id for page_id, page in self._pages.items() if page.url == url]
         if url and matches:
             self._active_page_id = matches[-1]
+
+    async def select_visible_page(self) -> int | None:
+        """Focus the tab a human is most likely looking at.
+
+        Browser-use keeps its own focus target and does not necessarily follow
+        the tab the user activated. For unbound agent tasks, use the page that
+        reports itself visible/focused in the browser so the agent starts in
+        the Connected browser tab (or managed desktop tab) the user sees.
+        """
+
+        self._refresh_pages()
+        best_id: int | None = None
+        best_score = 0
+        for page_id, page in list(self._pages.items()):
+            try:
+                state = await asyncio.wait_for(
+                    page.evaluate(
+                        "() => ({visible: document.visibilityState === 'visible', "
+                        "focused: document.hasFocus()})"
+                    ),
+                    timeout=1.5,
+                )
+            except Exception:
+                continue
+            if not isinstance(state, dict):
+                continue
+            score = int(bool(state.get("visible"))) + (2 if state.get("focused") else 0)
+            if score > best_score:
+                best_score = score
+                best_id = page_id
+        if best_id is None:
+            return self._active_page_id
+        self._active_page_id = best_id
+        if self.supports_browser_use:
+            await self._sync_agent_focus()
+        else:
+            page = self._pages.get(best_id)
+            if page is not None:
+                with contextlib.suppress(Exception):
+                    await page.bring_to_front()
+        return best_id
 
     async def _sync_agent_focus(self) -> None:
         if not self.alive or self._session is None:
@@ -978,6 +1027,8 @@ class BrowserService:
                         f"The browser could not be started: {self._safe_error(exc)}",
                         status_code=502,
                     ) from None
+                with contextlib.suppress(Exception):
+                    await browser.select_visible_page()
                 yield browser
             finally:
                 self.active_agent_tasks.discard(task_id)
