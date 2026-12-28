@@ -375,8 +375,13 @@
         return option;
       }),
     );
+    select.disabled = Boolean(data.browser_busy);
     select.value = data.engine || "chromium";
-    $("applyBrowserEngine").disabled = Boolean(data.browser_busy);
+    $("applyBrowserEngine").disabled = select.disabled || select.value === "external";
+    if (select.value === "external") {
+      $("browserEngineMessage").textContent =
+        "Connected browser is active. Choose a managed engine to switch back, or use the Connection guide to connect your computer.";
+    }
 
     const testSelect = $("testBrowser");
     const current = testSelect.value || "chromium";
@@ -542,9 +547,24 @@
     }
   });
 
+  $("browserEngine").addEventListener("change", () => {
+    const select = $("browserEngine");
+    $("applyBrowserEngine").disabled =
+      select.disabled || select.value === "external";
+    $("browserEngineMessage").textContent =
+      select.value === "external"
+        ? "Connected browser is active. Choose a managed engine to switch back, or use the Connection guide to connect your computer."
+        : "";
+  });
+
   $("applyBrowserEngine").addEventListener("click", async () => {
     const select = $("browserEngine");
     if (!select.value) return;
+    if (select.value === "external") {
+      $("browserEngineMessage").textContent =
+        "Connected browser is active. Choose a managed engine to switch back, or use the Connection guide to connect your computer.";
+      return;
+    }
     $("browserEngineMessage").textContent = "Switching browser...";
     $("applyBrowserEngine").disabled = true;
     try {

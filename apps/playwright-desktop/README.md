@@ -332,6 +332,9 @@ block and accept the new host on first use.
 `GET /v1/browser/connection` reports the mode, effective CDP URL and redacted tunnel
 state. `GET /v1/browser` also includes it, and its `engine` is `external` while the
 attachment is active. `POST /v1/browser/start` opens the tunnel if needed and attaches.
+`external` is a status/engine-list entry, not a target for `PUT /v1/browser/engine`;
+calling that endpoint with `external` is rejected with a readable 409. Choose a managed
+engine (or save a managed connection) to switch back.
 Repointing, switching back to a managed browser or selecting a normal engine through
 `PUT /v1/browser/engine` stops the tunnel, disconnects from the user's browser and
 removes the saved SSH key.

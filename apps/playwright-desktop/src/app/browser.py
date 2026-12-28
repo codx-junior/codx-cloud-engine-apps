@@ -1144,6 +1144,19 @@ class BrowserService:
         return self.connection_status()
 
     async def change_engine(self, engine_id: str) -> None:
+        requested = str(engine_id or "").strip().lower()
+        if requested == "external":
+            if self._connection.mode == "external":
+                raise conflict(
+                    "browser_already_connected",
+                    "The connected browser is already active. Choose a managed browser engine "
+                    "to switch back, or use the Connection guide to reconnect your computer.",
+                )
+            raise conflict(
+                "browser_external_unavailable",
+                "No connected browser is active. Use the Connection guide to connect your "
+                "computer, or choose a managed browser engine.",
+            )
         try:
             new_engine = get_engine(engine_id)
         except ValueError as exc:

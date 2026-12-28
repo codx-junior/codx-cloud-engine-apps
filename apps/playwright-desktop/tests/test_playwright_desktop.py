@@ -346,6 +346,14 @@ def test_browser_engine_selection(tmp_path: Path):
                 )
                 assert invalid.status_code == 422
 
+                external = await client.put(
+                    "/v1/browser/engine",
+                    headers=AUTH,
+                    json={"engine": "external"},
+                )
+                assert external.status_code == 409
+                assert external.json()["error"]["code"] == "browser_external_unavailable"
+
                 selected = await client.put(
                     "/v1/browser/engine",
                     headers=AUTH,
@@ -479,6 +487,14 @@ def test_browser_connection_configuration_and_redaction(tmp_path: Path):
                 assert browser.json()["engine"] == "external"
                 assert browser.json()["connection"]["external"] is True
                 assert "external" in {row["id"] for row in browser.json()["engines"]}
+
+                external_engine = await client.put(
+                    "/v1/browser/engine",
+                    headers=AUTH,
+                    json={"engine": "external"},
+                )
+                assert external_engine.status_code == 409
+                assert external_engine.json()["error"]["code"] == "browser_already_connected"
 
                 # Selecting a managed browser profile is an explicit exit from
                 # the attached connection, and removing it removes its key.
@@ -859,6 +875,18 @@ def test_control_panel_exposes_ai_settings():
     assert 'id="aiApiKey"' in html
     assert 'id="saveAi"' in html
     assert 'id="toggleAiKey"' in html
+
+
+def test_control_panel_does_not_submit_external_as_an_engine():
+    html = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "app"
+        / "static"
+        / "index.html"
+    ).read_text(encoding="utf-8")
+    assert 'select.value === "external"' in html
+    assert 'applyBrowserEngine").disabled = select.disabled || select.value === "external"' in html
 
 
 def test_ssh_tunnel_command_uses_pinned_host_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

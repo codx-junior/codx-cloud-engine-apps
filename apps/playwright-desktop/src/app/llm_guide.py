@@ -184,6 +184,10 @@ Selecting a normal managed browser engine through `PUT /v1/browser/engine` exits
 external connection and returns to a cloud browser profile. To keep a direct CDP URL
 for later, include it when saving the managed connection; SSH private keys are removed
 when the external connection is replaced without a tunnel.
+`external` appears in `engines` and as `engine` while attached, but it is not a switch
+target: `PUT /v1/browser/engine` with `"engine":"external"` returns a 409 explaining
+that the connected browser is already active or not active; choose a managed engine to
+leave external mode.
 
 ### Runtime AI settings
 
