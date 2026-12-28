@@ -46,6 +46,9 @@ team that wants a shared, always-on browser workstation.
   agent is instructed to act only in the active browser (the Connected browser when
   attached), not to fetch pages outside it, and not to auto-navigate to URLs that only
   appear in earlier context. New-tab requests are created in that same browser.
+- `browser-use` runs in flash mode by default, which removes optional reasoning fields
+  from the action JSON for smaller OpenAI-compatible models. Set `AGENT_FLASH_MODE=false`
+  to use the full reasoning prompt.
 - **Runtime AI settings**: the control panel can change the OpenAI-compatible base URL,
   model id and API key without redeploying. The key is write-only and stored mode `0600`
   on the session data volume; saved values override the deployment environment on
@@ -80,6 +83,7 @@ speaks the chat-completions API; DeepSeek is the default:
 | `AI_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI-compatible chat-completions URL. |
 | `AI_API_KEY` | required | OpenAI-compatible API key. |
 | `AI_MODEL` | `deepseek-flash` | Chat model used by the browser agent and test generator. |
+| `AGENT_FLASH_MODE` | `true` | Use browser-use flash mode for simpler action JSON with smaller models. Set to `false` for full reasoning fields. |
 | `API_TOKEN` | generated | Bearer token for all `/v1` calls. Optional hidden secret; generated tokens are shown in the engine usage output. |
 | `PUBLIC_URL` | `https://<CJ_HOSTNAME>` | Public base URL used in `/connect` commands and scripts. Set it when the app is served through a custom domain/path. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |

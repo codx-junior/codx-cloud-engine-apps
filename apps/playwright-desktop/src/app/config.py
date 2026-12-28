@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     agent_max_failures: int = Field(default=3, ge=1, le=20)
     agent_context_tasks: int = Field(default=3, ge=0, le=20)
     agent_context_chars: int = Field(default=1_500, ge=100, le=20_000)
+    # browser-use flash mode asks the model for a smaller action JSON. It is
+    # more reliable with smaller OpenAI-compatible models such as the platform
+    # default and can be disabled with AGENT_FLASH_MODE=false.
+    agent_flash_mode: bool = True
 
     # Persistent visible browser.
     browser_headless: bool = False

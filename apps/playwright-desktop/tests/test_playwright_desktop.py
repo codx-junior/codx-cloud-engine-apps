@@ -283,6 +283,7 @@ def test_browser_use_agent_uses_active_browser_without_auto_navigation(
 
     asyncio.run(scenario())
     assert captured["directly_open_url"] is False
+    assert captured["flash_mode"] is True
     assert "Connected browser on their own computer" in captured["task"]
     assert "new-tab option" in captured["extend_system_message"]
 

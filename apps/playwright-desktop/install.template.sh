@@ -197,6 +197,7 @@ escape_env_value() {
   printf 'AI_BASE_URL="%s"\n' "$(escape_env_value "$EFF_AI_BASE_URL")"
   printf 'AI_API_KEY="%s"\n' "$(escape_env_value "$EFF_AI_API_KEY")"
   printf 'AI_MODEL="%s"\n' "$(escape_env_value "$EFF_AI_MODEL")"
+  printf 'AGENT_FLASH_MODE="%s"\n' "$(escape_env_value "${AGENT_FLASH_MODE:-true}")"
   printf 'VNC_PASSWORD="%s"\n' "$(escape_env_value "$VNC_PASSWORD")"
   printf 'BROWSER_HEADLESS="false"\n'
   printf 'BROWSER_AUTOSTART="%s"\n' "$(escape_env_value "$BROWSER_AUTOSTART")"

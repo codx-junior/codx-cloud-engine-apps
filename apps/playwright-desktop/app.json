@@ -1,7 +1,7 @@
 {
   "format": 1,
   "id": "playwright-desktop",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "name": "Playwright Desktop",
   "category": "Dev",
   "description": "A persistent Debian KDE desktop with Playwright, a visible browser, page watchers, AI browser agent and generated tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; attach your own Chrome over CDP, SSH, VPN or the NAT-friendly reverse connector; run concurrent tab tasks; share sessions over noVNC; isolated test runs.",
@@ -44,6 +44,12 @@
     "AI_MODEL": {
       "description": "Chat model id used by the browser agent and test generator.",
       "default": "deepseek-flash",
+      "required": false,
+      "secret": false
+    },
+    "AGENT_FLASH_MODE": {
+      "description": "Use browser-use flash mode (default true) for simpler action JSON with smaller OpenAI-compatible models. Set false to enable full agent reasoning fields.",
+      "default": "true",
       "required": false,
       "secret": false
     },

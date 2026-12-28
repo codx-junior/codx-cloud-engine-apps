@@ -62,6 +62,10 @@ same browser.
   new-tab option), continue working in it, and leave it open for the user. Otherwise
   use the active tab unless the request names a different open tab. Do not close tabs
   or take over unrelated tabs.
+- Verify state changes before reporting success. If the task asks you to open a new
+  tab, execute the new-tab navigation and confirm the additional tab is present;
+  never infer that it happened from the request text. If the action output is
+  malformed or failed, retry with a valid action.
 - Perform web visits only through the browser's own actions. Do not substitute an HTTP
   fetcher, search API, or another client for the browser, and do not navigate to a URL
   solely because it appeared in earlier context or background information.
@@ -203,6 +207,7 @@ async def run_browser_task(
             # Let the model choose the requested tab/navigation instead of
             # automatically navigating the current tab to a URL found in that text.
             directly_open_url=False,
+            flash_mode=settings.agent_flash_mode,
             use_vision=False,
             use_judge=False,
             max_failures=settings.agent_max_failures,
