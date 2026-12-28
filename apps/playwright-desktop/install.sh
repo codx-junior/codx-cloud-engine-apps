@@ -2081,6 +2081,11 @@ WantedBy=multi-user.target
 UNIT
 
 cat > /etc/nginx/sites-available/cj-playwright-desktop <<'NGINX'
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    "" $scheme;
+}
+
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -2123,7 +2128,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_read_timeout 43200s;
         proxy_send_timeout 43200s;
         proxy_buffering off;
@@ -2135,7 +2140,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
         proxy_read_timeout 900s;
         proxy_send_timeout 900s;
         proxy_buffering off;
