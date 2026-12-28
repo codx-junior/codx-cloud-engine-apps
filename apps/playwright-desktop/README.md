@@ -30,8 +30,8 @@ team that wants a shared, always-on browser workstation.
   app, so the user's computer needs no public IP or inbound port. The app exposes that
   browser on a loopback bridge and switches its browser connection to it.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
-  handling, reading page text and screenshots. The browser screenshot button downloads
-  a PNG.
+  handling, reading page text and screenshots. **Take screenshot** shows the latest
+  browser view in the control panel with a download icon for saving the PNG.
 - **Page watchers** for always-on page monitoring. Store a CSS or JavaScript extractor
   and a comparison rule; the app evaluates it in a managed tab in the persistent
   browser profile and records an event when the value changes, increases, decreases or

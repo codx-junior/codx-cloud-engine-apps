@@ -202,6 +202,22 @@ def test_extract_python_code():
     assert "```" not in code
 
 
+def test_control_panel_shows_screenshot_with_download_icon():
+    html = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "app"
+        / "static"
+        / "index.html"
+    ).read_text(encoding="utf-8")
+    assert 'id="takeShot"' in html
+    assert ">Take screenshot</button>" in html
+    assert 'id="screenshotWrap"' in html
+    assert 'id="downloadScreenshot" class="screenshot-download"' in html
+    assert 'aria-label="Download screenshot"' in html
+    assert "downloadScreenshot" in html
+
+
 def test_agent_instructions_expose_the_account_volume():
     from app.agent import API_INSTRUCTIONS, USER_FILES_ROOT
 
