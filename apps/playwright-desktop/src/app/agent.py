@@ -63,6 +63,8 @@ same browser.
   new-tab option), continue working in it, and leave it open for the user. Otherwise
   use the active tab unless the request names a different open tab. Do not close tabs
   or take over unrelated tabs.
+- Every browser-use response must be a real tool call. Never answer with plain text
+  alone; when the request is answered, call the done action with the final response.
 - Verify state changes before reporting success. If the task asks you to open a new
   tab, execute the new-tab navigation and confirm the additional tab is present;
   never infer that it happened from the request text. If the action output is

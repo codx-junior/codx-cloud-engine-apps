@@ -231,6 +231,7 @@ def test_agent_instructions_expose_the_account_volume():
     assert "Connected browser" in API_INSTRUCTIONS
     assert "new-tab option" in API_INSTRUCTIONS
     assert "Do not substitute an HTTP" in API_INSTRUCTIONS
+    assert "Every browser-use response must be a real tool call" in API_INSTRUCTIONS
 
 
 def test_browser_use_agent_uses_active_browser_without_auto_navigation(
