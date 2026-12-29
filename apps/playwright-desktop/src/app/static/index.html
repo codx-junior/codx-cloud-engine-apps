@@ -45,19 +45,61 @@
     pre { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:10px; background:#070c15; padding:12px; font-size:12px; line-height:1.45; max-height:360px; overflow:auto; }
     details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
     summary { cursor:pointer; color:#bae6fd; font-weight:650; font-size:13px; }
-    #pages { margin:10px 0 0; padding-left:18px; color:var(--muted); font-size:12px; }
     .statusline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
     .step { color:var(--muted); font-size:12px; }
     .desktop-embed { width:100%; aspect-ratio:16 / 9; margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#000; }
     .desktop-embed[hidden] { display:none; }
     .desktop-embed iframe { width:100%; height:100%; border:0; display:block; }
     .desktop-embed:fullscreen { width:100vw; height:100vh; aspect-ratio:auto; border:0; border-radius:0; }
-    .task-list { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
-    details.task { margin:0; border:1px solid var(--line); border-top:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#0b1423; }
-    details.task > summary { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    details.task pre { margin-top:10px; }
-    .task-summary { color:#dbeafe; font-size:13px; }
-    .task-session { color:var(--muted); font-size:12px; }
+    .card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; }
+    .card-head > div { min-width:0; }
+    .card-head button { flex:0 0 auto; align-self:flex-start; white-space:nowrap; }
+    .card-head h2 { margin:0 0 6px; }
+    .card-head .hint { margin:0; }
+    .browser-tabs { display:flex; align-items:flex-end; gap:2px; min-height:48px; margin-top:14px; padding:7px 5px 0; overflow-x:auto; border:1px solid var(--line); border-bottom-color:#31435d; border-radius:12px 12px 0 0; background:#0b1321; }
+    .browser-tab { display:flex; align-items:center; flex:0 0 auto; min-width:130px; max-width:270px; border:1px solid transparent; border-bottom:0; border-radius:10px 10px 0 0; background:#111a29; }
+    .browser-tab.active { background:#0f3652; border-color:#2c6c95; box-shadow:inset 0 2px 0 #38bdf8; }
+    .browser-tab .tab-name { flex:1 1 auto; min-width:0; max-width:225px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:9px 7px 9px 11px; border:0; border-radius:10px 0 0 0; background:transparent; color:#bed5ea; font-size:12.5px; font-weight:600; text-align:left; }
+    .browser-tab.active .tab-name { color:#f0f9ff; }
+    .browser-tab .tab-name:hover { background:rgba(56,189,248,.09); }
+    .browser-tab .tab-shot { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:33px; height:34px; padding:0; border:0; border-radius:0 10px 0 0; background:transparent; color:#8fb7d8; }
+    .browser-tab .tab-shot:hover { background:rgba(56,189,248,.15); color:#e0f2fe; }
+    .browser-tab .tab-shot svg { width:16px; height:16px; }
+    .tab-empty { padding:8px 9px 10px; color:var(--muted); font-size:12px; }
+    .tab-message { min-height:17px; margin-top:6px; }
+    .chat-log { display:flex; flex-direction:column; gap:14px; min-height:240px; max-height:520px; margin-top:14px; padding:14px; overflow-y:auto; border:1px solid var(--line); border-radius:12px; background:#070c15; }
+    .chat-empty { max-width:520px; margin:auto; color:var(--muted); font-size:13px; line-height:1.5; text-align:center; }
+    .chat-turn { display:flex; flex-direction:column; gap:8px; }
+    .chat-row { display:flex; }
+    .chat-row.user { justify-content:flex-end; }
+    .chat-row.assistant { justify-content:flex-start; }
+    .chat-bubble { max-width:86%; padding:10px 12px; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:14px; font-size:13px; line-height:1.45; }
+    .chat-bubble.user { border-color:#1e4e73; border-bottom-right-radius:4px; background:#0b3550; color:#e8f5ff; }
+    .chat-bubble.assistant { border-bottom-left-radius:4px; background:#111827; }
+    .chat-bubble.assistant.error { border-color:#7f1d1d; background:#1d1218; }
+    .chat-text { white-space:pre-wrap; }
+    .chat-text:empty { display:none; }
+    .chat-state { display:block; margin-bottom:5px; color:var(--muted); font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .chat-state.busy { color:#7dd3fc; }
+    .chat-state.ok { color:#86efac; }
+    .chat-state.bad { color:var(--err); }
+    .chat-attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+    .chat-attachments:empty { display:none; }
+    .attachment-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .attachment-list:empty { display:none; }
+    .attachment-chip { display:inline-flex; align-items:center; gap:7px; max-width:275px; padding:5px 7px; border:1px solid var(--line); border-radius:9px; background:#0b1423; color:#dbeafe; font-size:12px; text-align:left; cursor:pointer; }
+    .attachment-chip:hover { border-color:#38bdf8; background:#0c1a2d; }
+    .attachment-chip.pending { cursor:default; }
+    .attachment-preview { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:36px; height:36px; overflow:hidden; border-radius:6px; background:#111827; color:var(--muted); font-size:8.5px; font-weight:700; letter-spacing:.03em; }
+    .attachment-preview img { display:block; width:100%; height:100%; object-fit:cover; }
+    .attachment-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
+    .attachment-name { max-width:178px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .attachment-meta { color:var(--muted); font-size:10.5px; }
+    .attachment-remove { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:22px; height:22px; padding:0; border:1px solid var(--line); border-radius:50%; background:#172033; color:#e2e8f0; font-size:14px; line-height:1; }
+    .attachment-remove:hover { border-color:#991b1b; background:#7f1d1d; }
+    .chat-input { min-height:88px; }
+    .chat-actions { margin-top:10px; }
+    .chat-actions #agentState { flex:1 1 220px; min-width:160px; }
     #desktopCard { scroll-margin-top: 84px; }
     .screenshot-wrap { position:relative; margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#000; }
     .screenshot-wrap[hidden] { display:none; }
@@ -66,7 +108,7 @@
     .screenshot-download:hover { background:#0c4a6e; text-decoration:none; }
     .screenshot-download[hidden] { display:none; }
     .screenshot-download svg { width:18px; height:18px; }
-    @media (max-width: 820px) { .grid { grid-template-columns:1fr; } .card.wide { grid-column:auto; } header { align-items:flex-start; flex-direction:column; } }
+    @media (max-width: 820px) { .grid { grid-template-columns:1fr; } .card.wide { grid-column:auto; } .card-head { flex-direction:column; } header { align-items:flex-start; flex-direction:column; } }
   </style>
 </head>
 <body>
@@ -92,22 +134,16 @@
   </div>
 
   <div class="grid">
-    <section class="card wide">
-      <h2>Persistent browser</h2>
-      <p class="hint">Each browser engine keeps its own persistent profile, visible on the KDE desktop. Logins and cookies survive API restarts. Agent tasks and the command API share the active browser and run one at a time.</p>
-      <div class="statusline">
-        <span id="browserState" class="pill">not checked</span>
-        <button id="startBrowser">Start browser</button>
-        <button id="takeShot" class="secondary">Take screenshot</button>
+    <section class="card wide" id="chatCard">
+      <div class="card-head">
+        <div>
+          <h2>Browser chat</h2>
+          <p class="hint">Chat with the agent about the active browser. The tabs below show every open tab; click a tab name to switch to it, or use its camera icon to capture a screenshot. Attach files or images to a message; images are resized to at most 500 KB before being passed to the model (use a vision-capable model to interpret images).</p>
+        </div>
+        <button id="newChat" class="secondary" type="button">New chat</button>
       </div>
-      <label for="browserEngine">Browser engine</label>
-      <div class="row">
-        <select id="browserEngine" style="width:auto;min-width:220px"></select>
-        <button id="applyBrowserEngine" class="secondary" type="button">Switch browser</button>
-        <span id="browserEngineMessage" class="muted"></span>
-      </div>
-      <div id="browserMessage" class="muted" style="margin-top:10px"></div>
-      <ul id="pages"></ul>
+      <div id="browserTabs" class="browser-tabs" role="tablist" aria-label="Open browser tabs"></div>
+      <div id="chatBrowserMessage" class="muted tab-message"></div>
       <div id="screenshotWrap" class="screenshot-wrap" hidden>
         <img id="browserScreenshot" alt="Latest browser screenshot">
         <a id="downloadScreenshot" class="screenshot-download" href="#" download="playwright-desktop-screenshot.png" title="Download screenshot" aria-label="Download screenshot" hidden>
@@ -116,6 +152,34 @@
           </svg>
         </a>
       </div>
+      <div id="chatLog" class="chat-log" aria-live="polite">
+        <div id="chatEmpty" class="chat-empty">No messages in this chat yet. Ask the agent to inspect the active tab, click, fill a form, or describe an attached file.</div>
+      </div>
+      <div id="pendingAttachments" class="attachment-list"></div>
+      <label for="agentInput">Message</label>
+      <textarea id="agentInput" class="chat-input" placeholder="Ask the agent to open a page, click, type, upload a file, or report what it sees."></textarea>
+      <div class="row chat-actions">
+        <input id="agentFiles" type="file" multiple hidden>
+        <button id="attachFiles" class="secondary" type="button">Attach files</button>
+        <button id="runAgent" type="button">Send</button>
+        <span id="agentState" class="muted"></span>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Persistent browser</h2>
+      <p class="hint">Each browser engine keeps its own persistent profile, visible on the KDE desktop. Logins and cookies survive API restarts. Agent tasks and the command API share the active browser and run one at a time. Open tabs and their screenshot buttons are in the Browser chat above.</p>
+      <div class="statusline">
+        <span id="browserState" class="pill">not checked</span>
+        <button id="startBrowser">Start browser</button>
+      </div>
+      <label for="browserEngine">Browser engine</label>
+      <div class="row">
+        <select id="browserEngine" style="width:auto;min-width:220px"></select>
+        <button id="applyBrowserEngine" class="secondary" type="button">Switch browser</button>
+        <span id="browserEngineMessage" class="muted"></span>
+      </div>
+      <div id="browserMessage" class="muted" style="margin-top:10px"></div>
     </section>
 
     <section class="card wide" id="desktopCard">
@@ -239,20 +303,6 @@
     </section>
 
     <section class="card">
-      <h2>Agent task</h2>
-      <p class="hint">Natural-language browser work on the persistent browser. Choose the engine in the Persistent browser card, then pick an open tab/session to reuse it across multiple queued tasks. Tasks run one at a time and can target the same tab.</p>
-      <label for="agentSession">Browser session (open tab)</label>
-      <select id="agentSession"><option value="">Active tab at run time</option></select>
-      <label for="agentInput">Instruction</label>
-      <textarea id="agentInput" placeholder="Open https://example.com and return the exact page title."></textarea>
-      <div class="row" style="margin-top:12px">
-        <button id="runAgent">Run agent task</button>
-        <span id="agentState" class="muted"></span>
-      </div>
-      <div id="agentTasks" class="task-list"></div>
-    </section>
-
-    <section class="card">
       <h2>AI Playwright test</h2>
       <p class="hint">The model writes a pytest-playwright test, runs it in an isolated headless browser, and repairs failures. Artifacts include failure screenshots, video and traces.</p>
       <label for="testBrowser">Test browser</label>
@@ -277,8 +327,23 @@
   const $ = (id) => document.getElementById(id);
   const tokenInput = $("token");
   const STORAGE_KEY = "playwright_desktop_api_token";
+  const CHAT_STORAGE_KEY = "playwright_desktop_chat_id";
+  const ATTACHMENT_ICON = "FILE";
   let screenshotUrl = "";
   let token = localStorage.getItem(STORAGE_KEY) || "";
+  let chatId = localStorage.getItem(CHAT_STORAGE_KEY) || "";
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(chatId)) {
+    chatId = newChatId();
+    localStorage.setItem(CHAT_STORAGE_KEY, chatId);
+  }
+  let chatEpoch = 0;
+  const chatTasks = new Map();
+  const chatViews = new Map();
+  const chatPolls = new Set();
+  const attachmentUrls = new Map();
+  let pendingAttachments = [];
+  let currentPages = [];
+  let sendingMessage = false;
   tokenInput.value = token;
 
   function setPill(el, text, kind) {
@@ -295,7 +360,7 @@
   async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
     if (token) headers.set("Authorization", "Bearer " + token);
-    if (options.body && typeof options.body !== "string") {
+    if (options.body && typeof options.body !== "string" && !(options.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
       options.body = JSON.stringify(options.body);
     }
@@ -330,13 +395,8 @@
         : data.connection && data.connection.external
           ? "Driving the browser connected from your computer."
           : "";
-      clear($("pages"));
-      for (const page of data.pages || []) {
-        const li = document.createElement("li");
-        li.textContent = (page.active ? "● " : "○ ") + page.page_id + " — " + page.title + " — " + page.url;
-        $("pages").appendChild(li);
-      }
-      refreshAgentSessions(data.pages || []);
+      currentPages = data.pages || [];
+      renderBrowserTabs(currentPages);
       refreshBrowserEngines(data);
       refreshConnection(data.connection);
     } catch (error) {
@@ -345,16 +405,100 @@
     }
   }
 
-  function refreshAgentSessions(pages) {
-    const select = $("agentSession");
-    const current = select.value;
-    const options = [new Option("Active tab at run time", "")];
-    for (const page of pages) {
-      const title = String(page.title || page.url || "").replace(/\s+/g, " ").slice(0, 80);
-      options.push(new Option("#" + page.page_id + " — " + title, String(page.page_id)));
+  function pageTitle(page) {
+    const title = String(page.title || "").replace(/\s+/g, " ").trim();
+    if (title) return title.slice(0, 120);
+    try {
+      return new URL(page.url).hostname || page.url || "Untitled tab";
+    } catch (_) {
+      return page.url || "Untitled tab";
     }
-    select.replaceChildren(...options);
-    select.value = Array.from(select.options).some((option) => option.value === current) ? current : "";
+  }
+
+  function renderBrowserTabs(pages) {
+    const tabs = $("browserTabs");
+    clear(tabs);
+    if (!pages.length) {
+      const empty = document.createElement("span");
+      empty.className = "tab-empty";
+      empty.textContent = "No browser tabs are open.";
+      tabs.appendChild(empty);
+      return;
+    }
+    for (const page of pages) {
+      const active = Boolean(page.active);
+      const tab = document.createElement("div");
+      tab.className = "browser-tab" + (active ? " active" : "");
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.dataset.pageId = String(page.page_id);
+
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "tab-name";
+      name.title = page.url || pageTitle(page);
+      name.textContent = pageTitle(page);
+      name.addEventListener("click", () => switchBrowserTab(page.page_id));
+
+      const shot = document.createElement("button");
+      shot.type = "button";
+      shot.className = "tab-shot";
+      shot.title = "Take screenshot of this tab";
+      shot.setAttribute("aria-label", "Take screenshot of " + pageTitle(page));
+      shot.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
+      shot.addEventListener("click", (event) => {
+        event.stopPropagation();
+        takeTabScreenshot(page.page_id, shot);
+      });
+
+      tab.append(name, shot);
+      tabs.appendChild(tab);
+    }
+  }
+
+  async function switchBrowserTab(pageId) {
+    $("chatBrowserMessage").textContent = "Switching browser tab...";
+    try {
+      await api("/v1/browser/commands", {
+        method: "POST",
+        body: { command: "switch_tab", page_id: pageId },
+      });
+      $("chatBrowserMessage").textContent = "";
+      await refreshBrowser();
+    } catch (error) {
+      $("chatBrowserMessage").textContent = error.message;
+    }
+  }
+
+  async function takeTabScreenshot(pageId, button) {
+    const page = currentPages.find((item) => item.page_id === pageId);
+    if (button) button.disabled = true;
+    $("chatBrowserMessage").textContent = "Capturing screenshot...";
+    try {
+      const response = await api(
+        "/v1/browser/screenshot?full_page=false&page_id=" + encodeURIComponent(pageId),
+      );
+      const blob = await response.blob();
+      if (screenshotUrl) URL.revokeObjectURL(screenshotUrl);
+      screenshotUrl = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      $("browserScreenshot").src = screenshotUrl;
+      const download = $("downloadScreenshot");
+      download.href = screenshotUrl;
+      download.download =
+        "playwright-desktop-tab-" + pageId + "-" + stamp + ".png";
+      $("screenshotWrap").hidden = false;
+      download.hidden = false;
+      $("chatBrowserMessage").textContent =
+        "Screenshot captured from tab " + (page ? "“" + pageTitle(page) + "”" : "#" + pageId) +
+        ". Use the download icon to save it.";
+    } catch (error) {
+      $("chatBrowserMessage").textContent = error.message;
+    } finally {
+      if (button) button.disabled = false;
+    }
   }
 
   function refreshBrowserEngines(data) {
@@ -530,10 +674,15 @@
     setToken(tokenInput.value, true);
     connectionDirty = false;
     connectionLoaded = false;
+    pendingAttachments = [];
+    renderPendingAttachments();
+    $("agentInput").value = "";
+    setAgentState("");
     await refreshBrowser();
     await refreshConnection();
     await refreshAi();
     await refreshDesktop();
+    await loadChat();
   });
 
   $("startBrowser").addEventListener("click", async () => {
@@ -679,30 +828,6 @@
     }
   });
 
-  $("takeShot").addEventListener("click", async () => {
-    const button = $("takeShot");
-    button.disabled = true;
-    $("browserMessage").textContent = "Capturing screenshot...";
-    try {
-      const response = await api("/v1/browser/screenshot?full_page=false");
-      const blob = await response.blob();
-      if (screenshotUrl) URL.revokeObjectURL(screenshotUrl);
-      screenshotUrl = URL.createObjectURL(blob);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      $("browserScreenshot").src = screenshotUrl;
-      const download = $("downloadScreenshot");
-      download.href = screenshotUrl;
-      download.download = "playwright-desktop-screenshot-" + stamp + ".png";
-      $("screenshotWrap").hidden = false;
-      download.hidden = false;
-      $("browserMessage").textContent = "Screenshot captured. Use the download icon to save it.";
-    } catch (error) {
-      $("browserMessage").textContent = error.message;
-    } finally {
-      button.disabled = false;
-    }
-  });
-
   function openEmbeddedDesktop() {
     const frame = $("desktopFrame");
     if (!frame.getAttribute("src")) {
@@ -784,79 +909,390 @@
     }
   });
 
-  const agentTaskCards = new Map();
-
-  function updateAgentTaskCard(task) {
-    let refs = agentTaskCards.get(task.id);
-    if (!refs) {
-      const details = document.createElement("details");
-      details.className = "task";
-      details.open = true;
-      const summary = document.createElement("summary");
-      const state = document.createElement("span");
-      state.className = "pill";
-      const session = document.createElement("span");
-      session.className = "task-session";
-      const text = document.createElement("span");
-      text.className = "task-summary";
-      summary.append(state, session, text);
-      const output = document.createElement("pre");
-      details.append(summary, output);
-      $("agentTasks").prepend(details);
-      refs = { details, state, session, text, output };
-      agentTaskCards.set(task.id, refs);
+  function newChatId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return "chat_" + window.crypto.randomUUID();
     }
-    const terminal = ["completed", "failed", "cancelled"].includes(task.status);
-    const stage = task.stage && task.stage !== task.status && !terminal ? " · " + task.stage : "";
-    setPill(
-      refs.state,
-      task.status + stage,
-      task.status === "completed" ? "ok" : ["failed", "cancelled"].includes(task.status) ? "bad" : "",
-    );
-    refs.session.textContent = task.page_id == null ? "active tab at run time" : "tab #" + task.page_id;
-    refs.text.textContent = (task.input || "").replace(/\s+/g, " ").slice(0, 100);
-    refs.output.textContent = task.status === "completed"
-      ? (task.response || "")
-      : (task.error || (task.stage ? "stage: " + task.stage : task.status));
-    refs.output.className = ["failed", "cancelled"].includes(task.status) ? "error" : "";
-  }
-
-  async function trackAgentTask(taskId) {
-    for (;;) {
-      try {
-        const task = await api("/v1/agent/tasks/" + encodeURIComponent(taskId));
-        updateAgentTaskCard(task);
-        if (["completed", "failed", "cancelled"].includes(task.status)) return;
-      } catch (error) {
-        const refs = agentTaskCards.get(taskId);
-        if (refs) {
-          refs.output.textContent = error.message;
-          refs.output.className = "error";
-        }
-        return;
+    const bytes = new Uint8Array(16);
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) {
+        bytes[index] = Math.floor(Math.random() * 256);
       }
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+    return "chat_" + Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  function setAgentState(text, isError = false) {
+    const state = $("agentState");
+    state.textContent = text || "";
+    state.className = "muted" + (isError ? " error" : "");
+  }
+
+  function formatBytes(size) {
+    const value = Number(size) || 0;
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+    if (value >= 1024) return Math.round(value / 1024) + " KB";
+    return value + " B";
+  }
+
+  function isTerminalTask(task) {
+    return ["completed", "failed", "cancelled"].includes(task.status);
+  }
+
+  function taskCreatedAt(task) {
+    const value = Date.parse(task.created_at || "");
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  async function attachmentUrl(attachment) {
+    if (attachmentUrls.has(attachment.id)) return attachmentUrls.get(attachment.id);
+    const response = await api(
+      attachment.url || "/v1/attachments/" + encodeURIComponent(attachment.id),
+    );
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    attachmentUrls.set(attachment.id, url);
+    return url;
+  }
+
+  function attachmentPreview(attachment) {
+    const preview = document.createElement("span");
+    preview.className = "attachment-preview";
+    if (attachment.kind === "image") {
+      const image = document.createElement("img");
+      image.alt = attachment.name || "attached image";
+      image.loading = "lazy";
+      preview.appendChild(image);
+      attachmentUrl(attachment)
+        .then((url) => {
+          image.src = url;
+        })
+        .catch(() => {
+          preview.textContent = "IMG";
+        });
+    } else {
+      preview.textContent = attachment.kind === "text" ? "TXT" : ATTACHMENT_ICON;
+    }
+    return preview;
+  }
+
+  async function downloadAttachment(attachment) {
+    try {
+      const url = await attachmentUrl(attachment);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = attachment.name || "attachment";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (error) {
+      setAgentState("Could not download attachment: " + error.message, true);
     }
   }
+
+  function attachmentChip(attachment, removable) {
+    const chip = document.createElement(removable ? "div" : "button");
+    chip.className = "attachment-chip" + (removable ? " pending" : "");
+    if (!removable) {
+      chip.type = "button";
+      chip.title = "Download " + (attachment.name || "attachment");
+      chip.addEventListener("click", () => downloadAttachment(attachment));
+    }
+    chip.appendChild(attachmentPreview(attachment));
+
+    const info = document.createElement("span");
+    info.className = "attachment-info";
+    const name = document.createElement("span");
+    name.className = "attachment-name";
+    name.textContent = attachment.name || "attachment";
+    const meta = document.createElement("span");
+    meta.className = "attachment-meta";
+    if (attachment.kind === "image") {
+      const dimensions =
+        attachment.width && attachment.height
+          ? attachment.width + "×" + attachment.height + " · "
+          : "";
+      meta.textContent = dimensions + formatBytes(attachment.size);
+    } else {
+      meta.textContent =
+        (attachment.kind === "text" ? "text" : "file") +
+        " · " +
+        formatBytes(attachment.size);
+    }
+    info.append(name, meta);
+    chip.appendChild(info);
+
+    if (removable) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "attachment-remove";
+      remove.title = "Remove attachment";
+      remove.setAttribute("aria-label", "Remove " + (attachment.name || "attachment"));
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        pendingAttachments = pendingAttachments.filter(
+          (item) => item.id !== attachment.id,
+        );
+        renderPendingAttachments();
+      });
+      chip.appendChild(remove);
+    }
+    return chip;
+  }
+
+  function renderAttachments(container, attachments) {
+    clear(container);
+    for (const attachment of attachments || []) {
+      container.appendChild(attachmentChip(attachment, false));
+    }
+  }
+
+  function renderPendingAttachments() {
+    const list = $("pendingAttachments");
+    clear(list);
+    for (const attachment of pendingAttachments) {
+      list.appendChild(attachmentChip(attachment, true));
+    }
+  }
+
+  function scrollChatToBottom(force = false) {
+    const log = $("chatLog");
+    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 140;
+    if (force || nearBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  function makeChatView() {
+    const turn = document.createElement("div");
+    turn.className = "chat-turn";
+
+    const userRow = document.createElement("div");
+    userRow.className = "chat-row user";
+    const userBubble = document.createElement("div");
+    userBubble.className = "chat-bubble user";
+    const userText = document.createElement("div");
+    userText.className = "chat-text";
+    const userAttachments = document.createElement("div");
+    userAttachments.className = "chat-attachments";
+    userBubble.append(userText, userAttachments);
+    userRow.appendChild(userBubble);
+
+    const assistantRow = document.createElement("div");
+    assistantRow.className = "chat-row assistant";
+    const assistantBubble = document.createElement("div");
+    assistantBubble.className = "chat-bubble assistant";
+    const state = document.createElement("div");
+    state.className = "chat-state";
+    const response = document.createElement("div");
+    response.className = "chat-text";
+    assistantBubble.append(state, response);
+    assistantRow.appendChild(assistantBubble);
+    turn.append(userRow, assistantRow);
+    return {
+      turn,
+      userText,
+      userAttachments,
+      assistantBubble,
+      state,
+      response,
+      attachmentSignature: null,
+    };
+  }
+
+  function updateChatView(view, task) {
+    view.userText.textContent = task.input || "";
+    const attachments = task.attachments || [];
+    const signature = attachments.map((item) => item.id).join("|");
+    if (signature !== view.attachmentSignature) {
+      view.attachmentSignature = signature;
+      renderAttachments(view.userAttachments, attachments);
+    }
+
+    const status = task.status || "";
+    let stateText = status;
+    let stateClass = "";
+    let responseText = "";
+    if (status === "completed") {
+      stateText = "Agent";
+      stateClass = "ok";
+      responseText = task.response || "";
+    } else if (status === "failed") {
+      stateText = "Failed";
+      stateClass = "bad";
+      responseText = task.error || "The agent task failed.";
+    } else if (status === "cancelled") {
+      stateText = "Cancelled";
+      stateClass = "bad";
+      responseText = task.error || "The task was cancelled.";
+    } else if (status === "queued") {
+      stateText = "Queued";
+      stateClass = "busy";
+    } else {
+      stateText = "Working...";
+      stateClass = "busy";
+    }
+    view.state.textContent = stateText;
+    view.state.className = "chat-state " + stateClass;
+    view.response.textContent = responseText;
+    view.assistantBubble.className =
+      "chat-bubble assistant" +
+      (["failed", "cancelled"].includes(status) ? " error" : "");
+  }
+
+  function upsertChatTask(task, scroll = false) {
+    const isNew = !chatViews.has(task.id);
+    chatTasks.set(task.id, task);
+    let view = chatViews.get(task.id);
+    if (!view) {
+      view = makeChatView();
+      chatViews.set(task.id, view);
+      $("chatLog").appendChild(view.turn);
+    }
+    updateChatView(view, task);
+    $("chatEmpty").hidden = true;
+    scrollChatToBottom(scroll || isNew);
+  }
+
+  function resetChatView() {
+    for (const view of chatViews.values()) view.turn.remove();
+    chatViews.clear();
+    chatTasks.clear();
+    $("chatEmpty").hidden = false;
+  }
+
+  async function trackChatTask(taskId, conversationId, epoch) {
+    const key = epoch + ":" + taskId;
+    if (chatPolls.has(key)) return;
+    chatPolls.add(key);
+    try {
+      for (;;) {
+        if (epoch !== chatEpoch || conversationId !== chatId) return;
+        try {
+          const task = await api("/v1/agent/tasks/" + encodeURIComponent(taskId));
+          if (epoch !== chatEpoch || conversationId !== chatId) return;
+          upsertChatTask(task);
+          if (isTerminalTask(task)) return;
+        } catch (error) {
+          if (epoch === chatEpoch && conversationId === chatId) {
+            setAgentState("Could not refresh the agent task: " + error.message, true);
+          }
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+    } finally {
+      chatPolls.delete(key);
+    }
+  }
+
+  async function loadChat() {
+    if (!token) return;
+    const epoch = ++chatEpoch;
+    const conversationId = chatId;
+    resetChatView();
+    try {
+      const data = await api(
+        "/v1/agent/tasks?limit=200&conversation_id=" +
+          encodeURIComponent(conversationId),
+      );
+      if (epoch !== chatEpoch || conversationId !== chatId) return;
+      const tasks = (data.tasks || []).slice().sort((left, right) => {
+        return (
+          taskCreatedAt(left) - taskCreatedAt(right) ||
+          String(left.id).localeCompare(String(right.id))
+        );
+      });
+      for (const task of tasks) upsertChatTask(task);
+      for (const task of tasks) {
+        if (!isTerminalTask(task)) trackChatTask(task.id, conversationId, epoch);
+      }
+      $("chatEmpty").hidden = tasks.length > 0;
+      scrollChatToBottom(true);
+    } catch (error) {
+      if (epoch === chatEpoch && conversationId === chatId) {
+        setAgentState(error.message, true);
+      }
+    }
+  }
+
+  $("attachFiles").addEventListener("click", () => $("agentFiles").click());
+
+  $("agentFiles").addEventListener("change", async () => {
+    const files = Array.from($("agentFiles").files || []);
+    $("agentFiles").value = "";
+    if (!files.length) return;
+    setAgentState("Uploading " + files.length + " file(s)...");
+    const form = new FormData();
+    for (const file of files) form.append("files", file, file.name);
+    try {
+      const result = await api("/v1/attachments", { method: "POST", body: form });
+      pendingAttachments = pendingAttachments.concat(result.attachments || []);
+      renderPendingAttachments();
+      setAgentState(
+        "Attached " +
+          (result.attachments || []).length +
+          " file(s). Images are resized to at most 500 KB.",
+      );
+    } catch (error) {
+      setAgentState(error.message, true);
+    }
+  });
 
   $("runAgent").addEventListener("click", async () => {
-    const input = $("agentInput").value.trim();
-    if (!input) { $("agentState").textContent = "Write an instruction first."; return; }
-    const body = { input };
-    if ($("agentSession").value) body.page_id = Number($("agentSession").value);
-    $("agentState").textContent = "submitting...";
-    try {
-      const task = await api("/v1/agent/tasks", { method: "POST", body });
-      updateAgentTaskCard(task);
-      $("agentInput").value = "";
-      $("agentState").textContent = "Task queued. You can submit another task for the same session.";
-      trackAgentTask(task.id);
-    } catch (error) {
-      $("agentState").textContent = "";
-      const el = pre(error.message);
-      el.className = "error";
-      $("agentTasks").prepend(el);
+    if (sendingMessage) return;
+    const text = $("agentInput").value.trim();
+    const attachmentIds = pendingAttachments.map((item) => item.id);
+    if (!text && !attachmentIds.length) {
+      setAgentState("Write a message or attach a file first.", true);
+      return;
     }
+    const conversationId = chatId;
+    const epoch = chatEpoch;
+    sendingMessage = true;
+    setAgentState("Sending...");
+    try {
+      const task = await api("/v1/agent/tasks", {
+        method: "POST",
+        body: {
+          input: text || "Please use the attached file(s).",
+          conversation_id: conversationId,
+          attachment_ids: attachmentIds,
+        },
+      });
+      if (conversationId !== chatId || epoch !== chatEpoch) return;
+      $("agentInput").value = "";
+      pendingAttachments = [];
+      renderPendingAttachments();
+      upsertChatTask(task, true);
+      if (!isTerminalTask(task)) trackChatTask(task.id, conversationId, epoch);
+      setAgentState("");
+      $("agentInput").focus();
+    } catch (error) {
+      setAgentState(error.message, true);
+    } finally {
+      sendingMessage = false;
+    }
+  });
+
+  $("agentInput").addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      $("runAgent").click();
+    }
+  });
+
+  $("newChat").addEventListener("click", () => {
+    chatId = newChatId();
+    localStorage.setItem(CHAT_STORAGE_KEY, chatId);
+    chatEpoch += 1;
+    resetChatView();
+    pendingAttachments = [];
+    renderPendingAttachments();
+    $("agentInput").value = "";
+    $("agentFiles").value = "";
+    setAgentState("");
+    $("agentInput").focus();
   });
 
   function renderTest(job) {
@@ -963,6 +1399,7 @@
 
   setToken(token, false);
   refreshBrowser();
+  loadChat();
   refreshAi();
   refreshDesktop();
   setInterval(refreshBrowser, 15000);

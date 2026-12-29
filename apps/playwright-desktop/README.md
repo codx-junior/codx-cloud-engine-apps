@@ -30,8 +30,14 @@ team that wants a shared, always-on browser workstation.
   app, so the user's computer needs no public IP or inbound port. The app exposes that
   browser on a loopback bridge and switches its browser connection to it.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
-  handling, reading page text and screenshots. **Take screenshot** shows the latest
-  browser view in the control panel with a download icon for saving the PNG.
+  handling, reading page text and screenshots. The browser tab bar in the control
+  panel shows every open tab; each tab has a screenshot icon after its name, and the
+  captured PNG has a download icon.
+- **Browser chat** in the control panel: keep a conversation, start a **New chat**
+  with clean context, attach files/images, switch browser tabs, and capture
+  screenshots. Images are resized server-side to at most 500 KB; text attachments are
+  included in the agent prompt and all attachments are supplied to the agent as
+  available files.
 - **Page watchers** for always-on page monitoring. Store a CSS or JavaScript extractor
   and a comparison rule; the app evaluates it in a managed tab in the persistent
   browser profile and records an event when the value changes, increases, decreases or
@@ -45,7 +51,9 @@ team that wants a shared, always-on browser workstation.
 - Unbound agent tasks start in the tab the browser reports as visible/focused. The
   agent is instructed to act only in the active browser (the Connected browser when
   attached), not to fetch pages outside it, and not to auto-navigate to URLs that only
-  appear in earlier context. New-tab requests are created in that same browser.
+  appear in earlier context. Each unbound task uses a fresh browser-use controller so
+  it sees tabs opened by the user after the initial connection. New-tab requests are
+  created in that same browser.
 - `browser-use` runs in flash mode by default, which removes optional reasoning fields
   from the action JSON for smaller OpenAI-compatible models. Set `AGENT_FLASH_MODE=false`
   to use the full reasoning prompt.
@@ -65,7 +73,7 @@ team that wants a shared, always-on browser workstation.
 
 ![Browser engine selector](docs/browser-engine.png)
 
-![Agent task session selector and queued tasks](docs/agent-session-queue.png)
+![Browser chat with open-tab bar and attachments](docs/browser-chat.png)
 
 ## Deploy
 
@@ -84,6 +92,10 @@ speaks the chat-completions API; DeepSeek is the default:
 | `AI_API_KEY` | required | OpenAI-compatible API key. |
 | `AI_MODEL` | `deepseek-flash` | Chat model used by the browser agent and test generator. |
 | `AGENT_FLASH_MODE` | `true` | Use browser-use flash mode for simpler action JSON with smaller models. Set to `false` for full reasoning fields. |
+| `ATTACHMENT_MAX_BYTES` | `20971520` | Maximum size of one uploaded attachment in bytes. |
+| `ATTACHMENT_MAX_TOTAL_BYTES` | `52428800` | Maximum total upload size in one request in bytes. |
+| `ATTACHMENT_MAX_COUNT` | `10` | Maximum files uploaded in one request. |
+| `ATTACHMENT_IMAGE_MAX_BYTES` | `512000` | Maximum size of a resized image attachment in bytes. |
 | `API_TOKEN` | generated | Bearer token for all `/v1` calls. Optional hidden secret; generated tokens are shown in the engine usage output. |
 | `PUBLIC_URL` | `https://<CJ_HOSTNAME>` | Public base URL used in `/connect` commands and scripts. Set it when the app is served through a custom domain/path. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |

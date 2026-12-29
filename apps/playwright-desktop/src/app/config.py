@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     # more reliable with smaller OpenAI-compatible models such as the platform
     # default and can be disabled with AGENT_FLASH_MODE=false.
     agent_flash_mode: bool = True
+    attachment_max_bytes: int = Field(default=20 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    attachment_max_total_bytes: int = Field(
+        default=50 * 1024 * 1024, ge=1, le=250 * 1024 * 1024
+    )
+    attachment_max_count: int = Field(default=10, ge=1, le=50)
+    attachment_image_max_bytes: int = Field(
+        default=500 * 1024, ge=10_000, le=5 * 1024 * 1024
+    )
+    attachment_text_chars: int = Field(default=12_000, ge=100, le=100_000)
 
     # Persistent visible browser.
     browser_headless: bool = False

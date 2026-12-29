@@ -597,7 +597,7 @@ server {
     listen [::]:80 default_server;
     server_name _;
 
-    client_max_body_size 2m;
+    client_max_body_size 64m;
 
     location = /vnc {
         return 302 /vnc/vnc.html?autoconnect=true&resize=scale;

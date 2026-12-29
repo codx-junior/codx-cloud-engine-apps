@@ -4,10 +4,11 @@ sqlalchemy==2.1.10
 aiosqlite==0.22.1
 pydantic==2.13.5
 pydantic-settings==2.15.0
+pillow==12.3.0
+python-multipart==0.0.37
 browser-use==0.13.14
 playwright==1.66.1
 psutil==7.2.2
 openai==3.74.1
 pytest==9.2.0
 pytest-playwright==0.10.0
-

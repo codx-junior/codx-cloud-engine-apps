@@ -5,12 +5,24 @@ from datetime import datetime, timezone
 from typing import Annotated, Any
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    Path,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .ai_settings import ai_settings_status, save_ai_settings
 from .agent import AgentService
+from .attachments import delete_attachment, load_attachment, load_attachments, store_attachment
 from .browser import BrowserService
 from .browsers import get_engine
 from .config import Settings
@@ -20,9 +32,11 @@ from .desktop import set_vnc_auth, vnc_auth_enabled
 from .errors import AppError
 from .llm_guide import LLM_GUIDE
 from .schemas import (
+    AgentAttachmentOut,
     AgentTaskCreate,
     AgentTaskListResponse,
     AgentTaskOut,
+    AttachmentListResponse,
     AiSettingsStatus,
     AiSettingsUpdate,
     BrowserCommand,
@@ -133,11 +147,26 @@ def _agent_out(row: AgentTaskRow) -> AgentTaskOut:
         steps=row.steps,
         usage=row.usage,
         page_id=row.page_id,
+        conversation_id=row.conversation_id,
+        attachments=[_attachment_out(item) for item in (row.attachments or [])],
         max_steps=row.max_steps,
         timeout_seconds=row.timeout_seconds,
         created_at=_dt(row.created_at),  # type: ignore[arg-type]
         started_at=_dt(row.started_at),
         finished_at=_dt(row.finished_at),
+    )
+
+
+def _attachment_out(metadata: dict[str, Any]) -> AgentAttachmentOut:
+    return AgentAttachmentOut(
+        id=str(metadata["id"]),
+        name=str(metadata.get("name") or "file"),
+        content_type=str(metadata.get("content_type") or "application/octet-stream"),
+        size=int(metadata.get("size") or 0),
+        kind=str(metadata.get("kind") or "file"),
+        width=metadata.get("width"),
+        height=metadata.get("height"),
+        url=f"/v1/attachments/{quote(str(metadata['id']), safe='')}",
     )
 
 
@@ -559,6 +588,77 @@ async def list_watch_events(
     )
 
 
+@router.post(
+    "/attachments",
+    response_model=AttachmentListResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_attachments(
+    files: Annotated[list[UploadFile], File(...)],
+    settings: Annotated[Settings, Depends(_settings)],
+) -> AttachmentListResponse:
+    if not files:
+        raise AppError("no_files", "At least one file is required.", status_code=422)
+    if len(files) > settings.attachment_max_count:
+        raise AppError(
+            "too_many_attachments",
+            f"At most {settings.attachment_max_count} files can be uploaded at once.",
+            status_code=422,
+        )
+
+    stored: list[dict[str, Any]] = []
+    total = 0
+    try:
+        for upload in files:
+            try:
+                filename = upload.filename or "file"
+                data = await upload.read(settings.attachment_max_bytes + 1)
+            finally:
+                await upload.close()
+            if len(data) > settings.attachment_max_bytes:
+                raise AppError(
+                    "attachment_too_large",
+                    f"Each attachment is limited to {settings.attachment_max_bytes // (1024 * 1024)} MB.",
+                    status_code=413,
+                )
+            total += len(data)
+            if total > settings.attachment_max_total_bytes:
+                raise AppError(
+                    "attachments_too_large",
+                    f"One message can carry at most {settings.attachment_max_total_bytes // (1024 * 1024)} MB of files.",
+                    status_code=413,
+                )
+            stored.append(
+                store_attachment(
+                    settings,
+                    filename=filename,
+                    content_type=upload.content_type,
+                    data=data,
+                )
+            )
+    except Exception:
+        for metadata in stored:
+            delete_attachment(settings, str(metadata["id"]))
+        raise
+    return AttachmentListResponse(
+        attachments=[_attachment_out(metadata) for metadata in stored]
+    )
+
+
+@router.get("/attachments/{attachment_id}")
+async def get_attachment(
+    attachment_id: str,
+    settings: Annotated[Settings, Depends(_settings)],
+) -> FileResponse:
+    metadata = load_attachment(settings, attachment_id)
+    return FileResponse(
+        metadata["path"],
+        media_type=str(metadata.get("content_type") or "application/octet-stream"),
+        filename=str(metadata.get("name") or "file"),
+        content_disposition_type="inline" if metadata.get("kind") == "image" else "attachment",
+    )
+
+
 @router.post("/agent/tasks", response_model=AgentTaskOut, status_code=status.HTTP_202_ACCEPTED)
 async def create_agent_task(
     payload: AgentTaskCreate,
@@ -566,7 +666,15 @@ async def create_agent_task(
     agents: Annotated[AgentService, Depends(_agents)],
 ) -> AgentTaskOut:
     input_text, max_steps, timeout_seconds = _validate_agent_input(settings, payload)
-    row = await agents.submit(input_text, max_steps, timeout_seconds, page_id=payload.page_id)
+    attachments = load_attachments(settings, payload.attachment_ids)
+    row = await agents.submit(
+        input_text,
+        max_steps,
+        timeout_seconds,
+        page_id=payload.page_id,
+        conversation_id=payload.conversation_id,
+        attachments=attachments,
+    )
     return _agent_out(row)
 
 
@@ -574,8 +682,12 @@ async def create_agent_task(
 async def list_agent_tasks(
     store: Annotated[Store, Depends(_store)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    conversation_id: Annotated[
+        str | None,
+        Query(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"),
+    ] = None,
 ) -> AgentTaskListResponse:
-    rows = await store.list_agent_tasks(limit)
+    rows = await store.list_agent_tasks(limit, conversation_id=conversation_id)
     return AgentTaskListResponse(tasks=[_agent_out(row) for row in rows])
 
 

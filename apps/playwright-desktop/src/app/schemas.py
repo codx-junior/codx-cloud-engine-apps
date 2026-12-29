@@ -17,6 +17,27 @@ class AgentTaskCreate(StrictModel):
     max_steps: int | None = Field(default=None, ge=1, le=500)
     timeout_seconds: float | None = Field(default=None, gt=0, le=7_200)
     page_id: int | None = Field(default=None, ge=0)
+    conversation_id: str | None = Field(
+        default=None, min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    attachment_ids: list[
+        Annotated[str, Field(pattern=r"^att_[A-Za-z0-9_-]{8,80}$")]
+    ] = Field(default_factory=list, max_length=50)
+
+
+class AgentAttachmentOut(BaseModel):
+    id: str
+    name: str
+    content_type: str
+    size: int
+    kind: str
+    width: int | None = None
+    height: int | None = None
+    url: str
+
+
+class AttachmentListResponse(BaseModel):
+    attachments: list[AgentAttachmentOut]
 
 
 class AgentTaskOut(BaseModel):
@@ -29,6 +50,8 @@ class AgentTaskOut(BaseModel):
     steps: int | None
     usage: dict[str, Any] | None
     page_id: int | None
+    conversation_id: str | None
+    attachments: list[AgentAttachmentOut]
     max_steps: int
     timeout_seconds: float
     created_at: datetime

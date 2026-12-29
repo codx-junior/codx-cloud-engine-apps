@@ -202,7 +202,7 @@ def test_extract_python_code():
     assert "```" not in code
 
 
-def test_control_panel_shows_screenshot_with_download_icon():
+def test_control_panel_shows_chat_tabs_and_screenshot_icon():
     html = (
         Path(__file__).resolve().parents[1]
         / "src"
@@ -210,8 +210,12 @@ def test_control_panel_shows_screenshot_with_download_icon():
         / "static"
         / "index.html"
     ).read_text(encoding="utf-8")
-    assert 'id="takeShot"' in html
-    assert ">Take screenshot</button>" in html
+    assert 'id="browserTabs"' in html
+    assert 'id="newChat"' in html
+    assert 'id="attachFiles"' in html
+    assert "tab-shot" in html
+    assert "Take screenshot of this tab" in html
+    assert "/v1/browser/screenshot?full_page=false&page_id=" in html
     assert 'id="screenshotWrap"' in html
     assert 'id="downloadScreenshot" class="screenshot-download"' in html
     assert 'aria-label="Download screenshot"' in html
@@ -268,6 +272,30 @@ def test_browser_use_agent_uses_active_browser_without_auto_navigation(
     monkeypatch.setattr(browser_use, "Agent", FakeAgent)
     monkeypatch.setattr(agent_module, "make_browser_use_llm", lambda _settings: None)
     monkeypatch.setattr(agent_module, "install_browser_use_scheme_guard", lambda: None)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("secret attachment text", encoding="utf-8")
+    image = tmp_path / "photo.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    attachments = [
+        {
+            "id": "att_notes_12345",
+            "name": "notes.txt",
+            "content_type": "text/plain",
+            "size": notes.stat().st_size,
+            "kind": "text",
+            "path": str(notes),
+        },
+        {
+            "id": "att_photo_12345",
+            "name": "photo.png",
+            "content_type": "image/png",
+            "size": image.stat().st_size,
+            "kind": "image",
+            "width": 10,
+            "height": 10,
+            "path": str(image),
+        },
+    ]
 
     async def scenario() -> None:
         result = await agent_module.run_browser_task(
@@ -278,6 +306,7 @@ def test_browser_use_agent_uses_active_browser_without_auto_navigation(
             previous=[],
             max_steps=2,
             timeout_seconds=5,
+            attachments=attachments,
         )
         assert result.status == "completed"
 
@@ -286,6 +315,9 @@ def test_browser_use_agent_uses_active_browser_without_auto_navigation(
     assert captured["flash_mode"] is True
     assert "Connected browser on their own computer" in captured["task"]
     assert "new-tab option" in captured["extend_system_message"]
+    assert "secret attachment text" in captured["task"]
+    assert "call read_file on every attached image" in captured["task"]
+    assert set(captured["available_file_paths"]) == {str(notes), str(image)}
 
 
 def test_select_visible_page_prefers_focused_tab(tmp_path: Path):
@@ -402,6 +434,10 @@ def test_public_surface_and_auth(tmp_path: Path):
                 landing = await client.get("/")
                 assert landing.status_code == 200
                 assert "Playwright" in landing.text
+                assert "Browser chat" in landing.text
+                assert "New chat" in landing.text
+                assert "Attach files" in landing.text
+                assert 'id="browserTabs"' in landing.text
                 guide = await client.get("/llms.txt")
                 assert guide.status_code == 200
                 assert "/v1/browser/commands" in guide.text
@@ -1477,6 +1513,7 @@ def test_agent_task_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         previous: list[tuple[str, str]],
         max_steps: int,
         timeout_seconds: float,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> AgentResult:
         return AgentResult(
             status="completed",
@@ -1513,6 +1550,165 @@ def test_agent_task_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     asyncio.run(scenario())
 
 
+def test_attachment_upload_resizes_images_below_500kb(tmp_path: Path):
+    async def scenario() -> None:
+        import io
+
+        from PIL import Image
+
+        image = Image.frombytes("RGB", (1200, 1200), os.urandom(1200 * 1200 * 3))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        data = buffer.getvalue()
+        assert len(data) > 500 * 1024
+
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                uploaded = await client.post(
+                    "/v1/attachments",
+                    headers=AUTH,
+                    files=[("files", ("large.png", data, "image/png"))],
+                )
+                assert uploaded.status_code == 201, uploaded.text
+                attachment = uploaded.json()["attachments"][0]
+                assert attachment["kind"] == "image"
+                assert attachment["size"] <= 500 * 1024
+                assert attachment["width"] <= 1200
+                assert attachment["height"] <= 1200
+                assert attachment["content_type"] in {"image/jpeg", "image/png"}
+                download = await client.get(attachment["url"], headers=AUTH)
+                assert download.status_code == 200
+                assert len(download.content) <= 500 * 1024
+                assert download.headers["content-type"].startswith("image/")
+                unauthorized = await client.get(attachment["url"])
+                assert unauthorized.status_code == 401
+
+    asyncio.run(scenario())
+
+
+def test_chat_conversations_keep_context_and_new_chat_resets_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[dict[str, Any]] = []
+
+    async def fake_run(
+        settings: Settings,
+        browser: Any,
+        *,
+        task_id: str,
+        input_text: str,
+        previous: list[tuple[str, str]],
+        max_steps: int,
+        timeout_seconds: float,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> AgentResult:
+        calls.append(
+            {
+                "input": input_text,
+                "previous": previous,
+                "attachments": attachments or [],
+            }
+        )
+        return AgentResult(
+            status="completed",
+            response="Reply to " + input_text,
+            steps=1,
+        )
+
+    @asynccontextmanager
+    async def fake_lease(self: BrowserService, task_id: str, page_id: int | None = None):
+        yield None
+
+    import app.agent as agent_module
+
+    monkeypatch.setattr(agent_module, "run_browser_task", fake_run)
+    monkeypatch.setattr(BrowserService, "agent_lease", fake_lease)
+
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                uploaded = await client.post(
+                    "/v1/attachments",
+                    headers=AUTH,
+                    files=[("files", ("notes.txt", b"attachment notes", "text/plain"))],
+                )
+                assert uploaded.status_code == 201, uploaded.text
+                attachment = uploaded.json()["attachments"][0]
+                assert attachment["kind"] == "text"
+
+                first = await client.post(
+                    "/v1/agent/tasks",
+                    headers=AUTH,
+                    json={
+                        "input": "First request",
+                        "conversation_id": "chat_test_one_123",
+                        "attachment_ids": [attachment["id"]],
+                    },
+                )
+                assert first.status_code == 202, first.text
+                assert first.json()["conversation_id"] == "chat_test_one_123"
+                assert first.json()["attachments"][0]["id"] == attachment["id"]
+                await _wait_terminal(
+                    client, f"/v1/agent/tasks/{first.json()['id']}", {"completed", "failed"}
+                )
+
+                second = await client.post(
+                    "/v1/agent/tasks",
+                    headers=AUTH,
+                    json={
+                        "input": "Follow-up in the same chat",
+                        "conversation_id": "chat_test_one_123",
+                    },
+                )
+                assert second.status_code == 202, second.text
+                await _wait_terminal(
+                    client, f"/v1/agent/tasks/{second.json()['id']}", {"completed", "failed"}
+                )
+
+                third = await client.post(
+                    "/v1/agent/tasks",
+                    headers=AUTH,
+                    json={
+                        "input": "First request in a clean chat",
+                        "conversation_id": "chat_test_two_456",
+                    },
+                )
+                assert third.status_code == 202, third.text
+                await _wait_terminal(
+                    client, f"/v1/agent/tasks/{third.json()['id']}", {"completed", "failed"}
+                )
+
+                assert calls[0]["previous"] == []
+                assert len(calls[0]["attachments"]) == 1
+                assert "First request" in calls[1]["previous"][0][0]
+                assert "notes.txt" in calls[1]["previous"][0][0]
+                assert calls[2]["previous"] == []
+
+                first_chat = await client.get(
+                    "/v1/agent/tasks?conversation_id=chat_test_one_123",
+                    headers=AUTH,
+                )
+                assert first_chat.status_code == 200
+                assert {task["input"] for task in first_chat.json()["tasks"]} == {
+                    "First request",
+                    "Follow-up in the same chat",
+                }
+                second_chat = await client.get(
+                    "/v1/agent/tasks?conversation_id=chat_test_two_456",
+                    headers=AUTH,
+                )
+                assert second_chat.status_code == 200
+                assert [task["input"] for task in second_chat.json()["tasks"]] == [
+                    "First request in a clean chat"
+                ]
+
+    asyncio.run(scenario())
+
+
 def test_agent_task_page_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     lease_pages: list[int | None] = []
 
@@ -1525,6 +1721,7 @@ def test_agent_task_page_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         previous: list[tuple[str, str]],
         max_steps: int,
         timeout_seconds: float,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> AgentResult:
         return AgentResult(status="completed", response="Agent reply", steps=1)
 
@@ -1573,6 +1770,7 @@ def test_agent_tasks_on_different_tabs_run_concurrently(
         previous: list[tuple[str, str]],
         max_steps: int,
         timeout_seconds: float,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> AgentResult:
         assert both_started is not None
         started.append(task_id)
@@ -1667,6 +1865,46 @@ def test_agent_leases_for_different_tabs_use_dedicated_sessions(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def test_agent_lease_without_page_uses_fresh_visible_tab_session(tmp_path: Path):
+    opened: list[str] = []
+    closed: list[str] = []
+
+    class FakeSession:
+        def __init__(self, target_id: str) -> None:
+            self.target_id = target_id
+
+        async def stop(self) -> None:
+            closed.append(self.target_id)
+
+    class FakePersistentBrowser:
+        alive = True
+        supports_browser_use = True
+        supports_dedicated_agent_sessions = True
+        is_attached = True
+
+        async def select_visible_page(self) -> int:
+            return 4
+
+        async def agent_target(self, page_id: int) -> tuple[str, str]:
+            return f"page-{page_id}", f"target-{page_id}"
+
+        async def new_agent_session(self, target_id: str) -> FakeSession:
+            opened.append(target_id)
+            return FakeSession(target_id)
+
+    async def scenario() -> None:
+        service = BrowserService(_settings(tmp_path))
+        service._browser = FakePersistentBrowser()  # type: ignore[assignment]
+        async with service.agent_lease("task-visible") as browser:
+            assert browser.session.target_id == "target-4"
+            assert service.active_agent_tasks == {"task-visible"}
+        assert opened == ["target-4"]
+        assert closed == ["target-4"]
+        assert service.active_agent_tasks == set()
+
+    asyncio.run(scenario())
+
+
 def test_agent_task_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async def slow_run(
         settings: Settings,
@@ -1677,6 +1915,7 @@ def test_agent_task_cancel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         previous: list[tuple[str, str]],
         max_steps: int,
         timeout_seconds: float,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> AgentResult:
         await asyncio.sleep(60)
         return AgentResult(status="completed", response="too late")

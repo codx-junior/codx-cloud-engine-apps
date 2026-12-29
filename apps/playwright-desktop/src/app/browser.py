@@ -182,6 +182,10 @@ class PersistentBrowser:
         return bool(self._external_url)
 
     @property
+    def supports_dedicated_agent_sessions(self) -> bool:
+        return bool(self._cdp_url)
+
+    @property
     def alive(self) -> bool:
         if not self._started:
             return False
@@ -1012,10 +1016,12 @@ class BrowserService:
     @asynccontextmanager
     async def agent_lease(self, task_id: str, page_id: int | None = None):
         if page_id is None:
-            # Legacy tasks without a tab keep the single shared browser-use
-            # controller and therefore run one at a time.
+            # Legacy tasks without a tab run one at a time, but use a fresh
+            # browser-use controller for the visible tab so it rediscovers tabs
+            # the user opened after the shared controller attached.
             await self._lock.acquire()
             self.active_agent_tasks.add(task_id)
+            session: Any = None
             try:
                 try:
                     browser = await self._ensure_browser_locked()
@@ -1027,10 +1033,30 @@ class BrowserService:
                         f"The browser could not be started: {self._safe_error(exc)}",
                         status_code=502,
                     ) from None
+                selected_id: int | None = None
                 with contextlib.suppress(Exception):
-                    await browser.select_visible_page()
-                yield browser
+                    selected_id = await browser.select_visible_page()
+                if (
+                    browser.supports_browser_use
+                    and getattr(browser, "supports_dedicated_agent_sessions", False)
+                    and selected_id is not None
+                ):
+                    try:
+                        page, target_id = await browser.agent_target(selected_id)
+                    except AppError:
+                        raise
+                    except Exception as exc:
+                        raise AppError(
+                            "command_failed", self._safe_error(exc), status_code=422
+                        ) from None
+                    session = await browser.new_agent_session(target_id)
+                    yield AgentBrowserView(browser, page, session)
+                else:
+                    yield browser
             finally:
+                if session is not None:
+                    with contextlib.suppress(Exception):
+                        await session.stop()
                 self.active_agent_tasks.discard(task_id)
                 self._lock.release()
             return

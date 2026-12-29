@@ -41,6 +41,8 @@ class AgentTaskRow(Base):
     steps: Mapped[int | None] = mapped_column(Integer, nullable=True)
     usage: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     page_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    attachments: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     max_steps: Mapped[int] = mapped_column(Integer, nullable=False)
     timeout_seconds: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[float] = mapped_column(Float, nullable=False)
@@ -156,6 +158,10 @@ def _migrate_schema(connection: Any) -> None:
     agent_columns = {column["name"] for column in inspect(connection).get_columns("agent_tasks")}
     if "page_id" not in agent_columns:
         connection.exec_driver_sql("ALTER TABLE agent_tasks ADD COLUMN page_id INTEGER")
+    if "conversation_id" not in agent_columns:
+        connection.exec_driver_sql("ALTER TABLE agent_tasks ADD COLUMN conversation_id VARCHAR(128)")
+    if "attachments" not in agent_columns:
+        connection.exec_driver_sql("ALTER TABLE agent_tasks ADD COLUMN attachments JSON")
     test_columns = {column["name"] for column in inspect(connection).get_columns("test_jobs")}
     if "browser" not in test_columns:
         connection.exec_driver_sql(
@@ -192,6 +198,8 @@ class Store:
         *,
         input_text: str,
         page_id: int | None,
+        conversation_id: str | None,
+        attachments: list[dict[str, Any]] | None,
         max_steps: int,
         timeout_seconds: float,
         now: float,
@@ -200,6 +208,8 @@ class Store:
             id=new_id("agt"),
             input_text=input_text,
             page_id=page_id,
+            conversation_id=conversation_id,
+            attachments=attachments,
             max_steps=max_steps,
             timeout_seconds=timeout_seconds,
             created_at=now,
@@ -214,14 +224,19 @@ class Store:
         async with self.db.sessions() as session:
             return await session.get(AgentTaskRow, task_id)
 
-    async def list_agent_tasks(self, limit: int = 50) -> list[AgentTaskRow]:
+    async def list_agent_tasks(
+        self, limit: int = 50, conversation_id: str | None = None
+    ) -> list[AgentTaskRow]:
         async with self.db.sessions() as session:
+            query = select(AgentTaskRow)
+            if conversation_id is not None:
+                query = query.where(AgentTaskRow.conversation_id == conversation_id)
             return list(
                 (
                     await session.execute(
-                        select(AgentTaskRow)
-                        .order_by(AgentTaskRow.created_at.desc(), AgentTaskRow.id.desc())
-                        .limit(limit)
+                        query.order_by(
+                            AgentTaskRow.created_at.desc(), AgentTaskRow.id.desc()
+                        ).limit(limit)
                     )
                 ).scalars()
             )
@@ -259,7 +274,10 @@ class Store:
         )
 
     async def completed_agent_context(
-        self, limit: int, page_id: int | None = None
+        self,
+        limit: int,
+        page_id: int | None = None,
+        conversation_id: str | None = None,
     ) -> list[AgentTaskRow]:
         if limit <= 0:
             return []
@@ -267,7 +285,9 @@ class Store:
             query = select(AgentTaskRow).where(
                 AgentTaskRow.status == "completed", AgentTaskRow.response.is_not(None)
             )
-            if page_id is not None:
+            if conversation_id is not None:
+                query = query.where(AgentTaskRow.conversation_id == conversation_id)
+            elif page_id is not None:
                 query = query.where(AgentTaskRow.page_id == page_id)
             rows = list(
                 (

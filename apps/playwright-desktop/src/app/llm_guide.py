@@ -299,18 +299,29 @@ The watcher tab appears in `GET /v1/browser/pages`; closing it makes the runtime
 it. Enabled watchers start the browser when needed. A service restart or engine switch
 reopens tabs, so use a stable starting URL and saved profile login.
 
-## 4. Agent tasks
+## 4. Browser chat and agent tasks
+
+The control panel at `/` is a chat UI. Its open-tab bar shows every tab in the active
+browser, including tabs opened by the user; click a tab name to switch to it, or use
+the camera icon in that tab to capture a screenshot. "New chat" starts a clean
+conversation. API clients can get the same behavior by passing a unique
+`conversation_id`: tasks with the same id share text/attachment context, while a new id
+starts with no earlier messages. Tasks without `conversation_id` keep the older
+tab-scoped behavior.
 
     POST /v1/agent/tasks
     Content-Type: application/json
 
-    {"input":"Open https://example.com and return the exact page title."}
+    {"input":"Open https://example.com and return the exact page title.",
+     "conversation_id":"chat_…","attachment_ids":["att_…"]}
 
 Optional fields: `max_steps` (up to the deployment limit), `timeout_seconds` (up
 to the deployment limit) and `page_id` (an open tab/session from `GET /v1/browser` or
-`GET /v1/browser/pages`). The response is HTTP 202:
+`GET /v1/browser/pages`). Upload files first and pass their ids in `attachment_ids`.
+The response is HTTP 202:
 
-    {"id":"agt_…","status":"queued","input":"…","page_id":null}
+    {"id":"agt_…","status":"queued","input":"…","page_id":null,
+     "conversation_id":"chat_…","attachments":[…]}
 
 Agent tasks on different tabs run concurrently in the same persistent browser, each
 with its own CDP controller focused on its `page_id`; they share the browser profile
@@ -319,15 +330,37 @@ selected tab is used for the task, and completed tasks from that same tab are ke
 text context. Poll:
 
 Tasks without `page_id` start in the browser tab that reports itself visible/focused.
-The agent is instructed to act only in the deployment's active browser (the Connected
-browser when external mode is active), not to use a hidden browser or HTTP fetcher, and
-not to navigate to URLs that merely appeared in previous context. To open a new tab,
-ask for it explicitly in the task; the agent creates it in the same active browser.
+Each such task uses a fresh browser-use controller, so it rediscovers every tab opened
+by the user and lists them to the model. The agent is instructed to act only in the
+deployment's active browser (the Connected browser when external mode is active), not
+to use a hidden browser or HTTP fetcher, and not to navigate to URLs that merely
+appeared in previous context. To open a new tab, ask for it explicitly in the task;
+the agent creates it in the same active browser.
+
+### Attachments
+
+    POST /v1/attachments
+    Content-Type: multipart/form-data
+    files: one or more file parts
+
+Upload up to 10 files in one request (each up to 20 MB, 50 MB total). The response is:
+
+    {"attachments":[{"id":"att_…","name":"screenshot.jpg","content_type":"image/jpeg",
+                      "size":123456,"kind":"image","width":1280,"height":720,
+                      "url":"/v1/attachments/att_…"}]}
+
+Images are resized and recompressed server-side to at most 500 KB. Text files are
+inlined (truncated when long) in the agent prompt; all files are also supplied in
+browser-use `available_file_paths` so the agent can `read_file` them or `upload_file`
+them through a page input. The agent is told to call `read_file` on attached images;
+use a vision-capable model to interpret them. Download an attachment with
+`GET /v1/attachments/{attachment_id}`. List one conversation's tasks with
+`GET /v1/agent/tasks?conversation_id=…`.
 
 When the account volume is mapped to `/mnt/user-volume`, the agent can upload files
 from that folder through a page's file input by passing their absolute path to the
 `upload_file` action (for example `/mnt/user-volume/Chat/photo.png`). It must not read
-other local files.
+other local files except explicitly attached files listed for the task.
 
     GET /v1/agent/tasks/{task_id}
 
