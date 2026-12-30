@@ -9,9 +9,10 @@ team that wants a shared, always-on browser workstation.
 ## What it does
 
 - **KDE Plasma desktop** on a virtual X display, served through noVNC at
-  `/vnc/vnc.html?autoconnect=true&resize=scale`. The control panel can open it embedded
-  in the page or in a new tab. A VNC password protects the desktop unless explicitly
-  disabled.
+  `/vnc/vnc.html?autoconnect=true&resize=scale`. The control panel opens with a token
+  login dialog and then shows the live desktop on the left and browser chat on the
+  right in a resizable split (initially 3:1). Settings open in a modal; a VNC password
+  protects the desktop unless explicitly disabled.
 - **Selectable persistent browser engines**: Google Chrome (default), Chromium,
   Microsoft Edge, Firefox and WebKit. Each engine keeps its own persistent profile.
   Logins, cookies, profile data and downloads survive API restarts; switching engines
@@ -40,9 +41,9 @@ team that wants a shared, always-on browser workstation.
   the computer's network as a loopback SOCKS5 egress for the app's managed cloud
   browser.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
-  handling, reading page text and screenshots. The browser tab bar in the control
-  panel shows every open tab; each tab has a screenshot icon after its name, and the
-  captured PNG has a download icon.
+  handling, reading page text and screenshots. The browser tab bar in the chat panel
+  shows every open tab; each tab has a screenshot icon after its name, and the captured
+  PNG has a download icon.
 - **Browser chat** in the control panel: keep a conversation, start a **New chat**
   with clean context, attach files/images, switch browser tabs, and capture
   screenshots. Images are resized server-side to at most 500 KB; text attachments are
@@ -132,8 +133,8 @@ responsibility; the app does not test or bill them.
 connection saved at runtime through the control panel or API takes precedence after a
 restart.
 
-The VNC password can be changed after installation. In the app control panel open the
-**Desktop access** card, or call the authenticated API:
+The VNC password can be changed after installation. In the app control panel open
+**Settings** and the **Desktop access** section, or call the authenticated API:
 
 ```bash
 export PW=https://your-app.example.com
@@ -211,23 +212,24 @@ the volume first.
 
 ## First use
 
-1. Open the app URL. It serves a small control panel with links to the KDE desktop,
-   `/docs` and `/llms.txt`.
-2. Paste the API token and save it in the browser. The token is only stored in that
-   browser's `localStorage`.
-3. In the **Persistent browser** card choose the browser engine (Google Chrome is the
-   default; Chromium is the fallback when Chrome is not installed), then press **Start
-   browser**. Open the **KDE desktop** card to view it
-   embedded in the page (or open it in a new tab) and enter the VNC password to log into
-   whatever services you need. Use the **Desktop access** card to set a new VNC password
-   or disable VNC authentication.
-4. To drive a browser already running on your own computer, use the **Browser
-   connection** card: choose **My own browser**, start Chrome with
-   `--remote-debugging-port`, and give the app a VPN/CDP URL or an SSH tunnel.
+1. Open the app URL. It shows a token login dialog; enter the deployment API token.
+   The token is stored only in that browser's `localStorage`.
+2. The main workspace opens with the live **Desktop** (noVNC) on the left and
+   **Browser chat** on the right. The noVNC iframe URL includes the current VNC password
+   so the desktop connects automatically. Drag the divider to resize the chat panel; the
+   initial split is 3:1.
+3. Open **Settings** in the top bar. In the **Persistent browser** section choose the
+   browser engine (Google Chrome is the default; Chromium is the fallback when Chrome is
+   not installed), then press **Start browser**. Use the **Desktop access** section to
+   set a new VNC password or disable VNC authentication.
+4. To drive a browser already running on your own computer, use **Settings › Browser
+   connection**: choose **My own browser**, start Chrome with `--remote-debugging-port`,
+   and give the app a VPN/CDP URL or an SSH tunnel.
 5. For a computer behind NAT or a provider firewall, open **Connection guide**
    (`/connect`) and run the one-line connector from that computer. The guide is
    protected with `CONNECT_PASSWORD` and shows the connector token and commands.
-6. Use the control panel or API for agent tasks and Playwright tests.
+6. Use **Browser chat** for agent tasks. The generated Playwright test section is not
+   shown in the control panel; the test APIs remain available under `/v1/tests`.
 
 Alternatively, open the noVNC link directly. The KDE session and the persistent browser
 are independent of the control panel.
@@ -240,7 +242,7 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 
 | Method and route | Purpose |
 | --- | --- |
-| `GET /v1/desktop` | Desktop URL, link information and whether VNC authentication is enabled. |
+| `GET /v1/desktop` | Desktop URL, whether VNC authentication is enabled, and the current VNC password for the authenticated control panel. |
 | `PUT /v1/desktop/vnc` | Set a new VNC password (`{"password":"..."}`) or disable VNC authentication (`{"disabled":true}`). |
 | `GET /v1/browser` | Persistent browser status, current engine, available engines, pages and command names. |
 | `GET /v1/browser/connection` | Managed/external mode, effective CDP URL, redacted SSH-tunnel status and reverse-connector status (browser CDP or proxy mode). |
@@ -752,8 +754,10 @@ Chromium, Chrome, Edge, Firefox or WebKit.
   (`CONNECT_PASSWORD`, or `API_TOKEN` as a fallback) reveals the API token, the
   connector token and the current known VNC password. Protect and rotate those values.
   The app records the current VNC password in a mode-0600 state file under its data
-  directory (including changes made through `PUT /v1/desktop/vnc`) so the guide can
-  show it; the public status API and `/v1/desktop` do not return it.
+  directory (including changes made through `PUT /v1/desktop/vnc`) so the guide and the
+  authenticated control panel can use it. The control panel receives it from
+  `GET /v1/desktop` to build the noVNC iframe URL with the password; unauthenticated
+  routes never return it.
 - The connector token (`CONNECT_TOKEN`) opens the browser or proxy bridge, not the
   general API. The public `/scripts/connect.*` files embed no credentials; the client
   prompts for the token and stores it mode `0600` in the user's config directory. The

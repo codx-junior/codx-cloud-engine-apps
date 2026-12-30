@@ -27,8 +27,9 @@ def current_vnc_password(settings: Settings) -> str:
 
     The installer records the initial value in the root-only app environment;
     runtime changes through set_vnc_auth update a mode-0600 state file. The
-    password is used only by the password-protected connection guide. It is
-    not exposed by the public status API or /v1/desktop.
+    password is used by the password-protected connection guide and by the
+    authenticated control panel, which builds the noVNC iframe URL with it.
+    It is never returned by an unauthenticated route.
     """
 
     if not vnc_auth_enabled(settings):

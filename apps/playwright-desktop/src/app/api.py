@@ -28,7 +28,7 @@ from .browsers import get_engine
 from .config import Settings
 from .connection import BrowserConnection, SshTunnelConfig
 from .db import AgentTaskRow, Store, TestJobRow, WatcherRow
-from .desktop import set_vnc_auth, vnc_auth_enabled
+from .desktop import current_vnc_password, set_vnc_auth, vnc_auth_enabled
 from .errors import AppError
 from .llm_guide import LLM_GUIDE
 from .schemas import (
@@ -343,6 +343,7 @@ async def desktop_info(settings: Annotated[Settings, Depends(_settings)]) -> dic
         "api_docs_url": "/docs",
         "llm_guide_url": "/llms.txt",
         "vnc_auth_enabled": vnc_auth_enabled(settings),
+        "vnc_password": current_vnc_password(settings),
         "vnc_password_management": "PUT /v1/desktop/vnc with password or disabled=true.",
     }
 

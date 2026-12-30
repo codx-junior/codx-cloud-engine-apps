@@ -230,6 +230,131 @@ def test_socks5_handshake_accepts_domain_target():
     asyncio.run(scenario())
 
 
+def test_control_panel_login_settings_and_resizable_layout(tmp_path: Path):
+    import uvicorn
+    from playwright.async_api import async_playwright
+
+    async def scenario() -> None:
+        app_port = _free_tcp_port()
+        settings = _settings(tmp_path, vnc_password="Abc123")
+        app = create_app(settings)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=app_port,
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        server_task = asyncio.create_task(server.serve())
+        base_url = f"http://127.0.0.1:{app_port}"
+        try:
+            async with httpx.AsyncClient(
+                base_url=base_url, trust_env=False, timeout=10
+            ) as client:
+                for _ in range(100):
+                    try:
+                        health = await client.get("/healthz")
+                        if health.status_code == 200:
+                            break
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.1)
+                else:
+                    raise AssertionError("The test app server did not become ready.")
+
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(
+                    headless=True, args=["--no-sandbox"]
+                )
+                try:
+                    page = await browser.new_page(viewport={"width": 1440, "height": 900})
+                    await page.goto(base_url + "/", wait_until="load")
+                    await page.wait_for_selector("#loginDialog[open]")
+                    assert await page.evaluate(
+                        "document.getElementById('loginCancel').hidden"
+                    ) is True
+
+                    await page.fill("#loginToken", "wrong-token")
+                    await page.click("#loginSubmit")
+                    await page.wait_for_function(
+                        "document.getElementById('loginError').textContent.length > 0"
+                    )
+                    assert await page.evaluate(
+                        "document.getElementById('loginDialog').open"
+                    ) is True
+
+                    await page.fill("#loginToken", TOKEN)
+                    await page.click("#loginSubmit")
+                    await page.wait_for_function(
+                        "document.getElementById('loginDialog').open === false"
+                    )
+                    await page.wait_for_function(
+                        "document.getElementById('desktopFrame').getAttribute('src') && "
+                        "document.getElementById('desktopFrame').getAttribute('src').includes('password=Abc123')"
+                    )
+                    iframe_src = await page.get_attribute("#desktopFrame", "src")
+                    assert iframe_src is not None
+                    assert "autoconnect=true" in iframe_src
+                    assert "password=Abc123" in iframe_src
+
+                    widths = await page.evaluate(
+                        """() => {
+                            const desktop = document.getElementById('desktopPanel').getBoundingClientRect();
+                            const chat = document.getElementById('chatCard').getBoundingClientRect();
+                            return {desktop: desktop.width, chat: chat.width};
+                        }"""
+                    )
+                    assert 2.7 <= widths["desktop"] / widths["chat"] <= 3.3, widths
+
+                    await page.click("#openSettings")
+                    await page.wait_for_selector("#settingsDialog[open]")
+                    settings_text = await page.locator("#settingsDialog").inner_text()
+                    assert "Persistent browser" in settings_text
+                    assert "Browser connection" in settings_text
+                    assert "AI Playwright test" not in settings_text
+                    await page.click("#closeSettings")
+                    await page.wait_for_function(
+                        "document.getElementById('settingsDialog').open === false"
+                    )
+
+                    splitter = await page.locator("#splitter").bounding_box()
+                    chat_before = await page.locator("#chatCard").bounding_box()
+                    assert splitter is not None and chat_before is not None
+                    await page.mouse.move(
+                        splitter["x"] + splitter["width"] / 2,
+                        splitter["y"] + splitter["height"] / 2,
+                    )
+                    await page.mouse.down()
+                    await page.mouse.move(
+                        splitter["x"] + splitter["width"] / 2 - 120,
+                        splitter["y"] + splitter["height"] / 2,
+                        steps=8,
+                    )
+                    await page.mouse.up()
+                    await page.wait_for_timeout(150)
+                    chat_after = await page.locator("#chatCard").bounding_box()
+                    assert chat_after is not None
+                    assert chat_after["width"] > chat_before["width"] + 50
+
+                    await page.reload(wait_until="load")
+                    await page.wait_for_function(
+                        "document.getElementById('loginDialog').open === false"
+                    )
+                finally:
+                    await browser.close()
+        finally:
+            server.should_exit = True
+            try:
+                await asyncio.wait_for(server_task, timeout=20)
+            except asyncio.TimeoutError:
+                server_task.cancel()
+                await asyncio.gather(server_task, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
 def test_extract_python_code():
     text = "Sure!\n```python\nfrom playwright.sync_api import Page\n\ndef test_ok(page: Page):\n    assert True\n```\n"
     code = extract_python_code(text)
@@ -253,6 +378,16 @@ def test_control_panel_shows_chat_tabs_and_screenshot_icon():
     assert "Take screenshot of this tab" in html
     assert "/v1/browser/screenshot?full_page=false&page_id=" in html
     assert 'id="screenshotWrap"' in html
+    assert 'id="loginDialog"' in html
+    assert 'id="loginToken"' in html
+    assert 'id="settingsDialog"' in html
+    assert 'id="openSettings"' in html
+    assert 'id="splitter"' in html
+    assert 'id="desktopFrame"' in html
+    assert "data.vnc_password" in html
+    assert "password=" in html
+    assert 'id="runTest"' not in html
+    assert "AI Playwright test" not in html
     assert 'id="downloadScreenshot" class="screenshot-download"' in html
     assert 'aria-label="Download screenshot"' in html
     assert "downloadScreenshot" in html
@@ -1174,6 +1309,45 @@ def test_reverse_connector_attaches_local_browser(tmp_path: Path, site_url: str)
     asyncio.run(scenario())
 
 
+def test_proxy_connector_retries_while_browser_is_starting(tmp_path: Path):
+    from app.connector import ConnectorService
+    from app.errors import conflict
+
+    class FakeBrowser:
+        def __init__(self) -> None:
+            self.active_agent_tasks: set[str] = set()
+            self.calls = 0
+            self.urls: list[str] = []
+
+        async def activate_proxy(self, url: str) -> dict[str, Any]:
+            self.calls += 1
+            self.urls.append(url)
+            if self.calls < 3:
+                raise conflict("task_busy", "The browser is in use.")
+            return {}
+
+    class FakeControl:
+        def __init__(self) -> None:
+            self.messages: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.messages.append(text)
+
+    async def scenario() -> None:
+        settings = _settings(tmp_path)
+        browser = FakeBrowser()
+        service = ConnectorService(settings, browser)
+        control = FakeControl()
+        service._control = control  # type: ignore[assignment]
+        await service._activate_proxy_connector()
+        assert browser.calls == 3
+        assert browser.urls[-1] == f"socks5://127.0.0.1:{settings.connect_proxy_port}"
+        assert service._error == ""
+        assert any("SOCKS5" in message for message in control.messages)
+
+    asyncio.run(scenario())
+
+
 def test_reverse_connector_proxy_mode_routes_traffic(tmp_path: Path, site_url: str):
     import uvicorn
 
@@ -1740,6 +1914,29 @@ def test_playwright_agent_done(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         assert result["response"] == "Example Domain"
         assert result["steps"] == 1
         assert result["usage"]["total_tokens"] == 14
+
+    asyncio.run(scenario())
+
+
+def test_desktop_info_returns_vnc_password_to_authenticated_ui(tmp_path: Path):
+    async def scenario() -> None:
+        settings = _settings(tmp_path, vnc_password="Abc123")
+        app = create_app(settings)
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                anonymous = await client.get("/v1/desktop")
+                assert anonymous.status_code == 401
+                info = await client.get("/v1/desktop", headers=AUTH)
+                assert info.status_code == 200
+                data = info.json()
+                assert data["vnc_auth_enabled"] is True
+                assert data["vnc_password"] == "Abc123"
+                assert data["desktop_url"].startswith("/vnc/vnc.html")
+                settings.vnc_auth_disabled_file.write_text("")
+                disabled = await client.get("/v1/desktop", headers=AUTH)
+                assert disabled.json()["vnc_auth_enabled"] is False
+                assert disabled.json()["vnc_password"] == ""
 
     asyncio.run(scenario())
 

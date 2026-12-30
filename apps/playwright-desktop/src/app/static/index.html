@@ -5,110 +5,178 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Playwright Desktop</title>
   <style>
-    :root { color-scheme: dark; --bg:#090d16; --card:#111827; --muted:#94a3b8; --line:#243044; --accent:#38bdf8; --accent2:#22c55e; --err:#fb7185; }
-    * { box-sizing: border-box; }
-    body { margin:0; background: radial-gradient(1100px 600px at 10% -10%, #12314a 0%, var(--bg) 55%); color:#e5edf7; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 28px; border-bottom:1px solid var(--line); background:rgba(9,13,22,.78); backdrop-filter: blur(10px); position:sticky; top:0; z-index:2; }
-    h1 { font-size: 19px; margin:0; letter-spacing:-.02em; }
-    h1 span { color: var(--accent); }
-    nav { display:flex; flex-wrap:wrap; gap:10px; }
-    a { color: var(--accent); text-decoration:none; }
+:root {
+      color-scheme: dark;
+      --bg:#151517;
+      --panel:#1b1b1c;
+      --panel-2:#212122;
+      --surface:#2c2c2e;
+      --surface-hover:#353538;
+      --input:#242426;
+      --line:rgba(255,255,255,.08);
+      --line-strong:rgba(255,255,255,.14);
+      --muted:#9a9ca1;
+      --text:#f3f4f6;
+      --text-2:#cfd3d6;
+      --accent:#7aaaff;
+      --accent-strong:#5666fe;
+      --ok:#7ee2a8;
+      --err:#ff8f9a;
+      --warn:#f5c26b;
+      --radius:16px;
+      --shadow:0 24px 80px rgba(0,0,0,.5);
+      --font:-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono:"SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei", monospace;
+    }
+    * { box-sizing:border-box; }
+    html, body { height:100%; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--font); font-size:14px; line-height:1.45; display:flex; flex-direction:column; overflow:hidden; }
+    header { flex:none; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 18px; border-bottom:1px solid var(--line); background:rgba(21,21,23,.94); backdrop-filter:blur(16px); z-index:5; }
+    h1 { font-size:15px; margin:0; letter-spacing:-.02em; font-weight:600; }
+    h1 span { color:var(--accent); }
+    nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
-    .navlink { border:1px solid var(--line); border-radius:999px; padding:7px 12px; font-size:13px; background:#0d1522; }
-    main { width:min(1180px, 94vw); margin: 28px auto 60px; }
-    .intro { color:var(--muted); max-width: 900px; line-height:1.55; margin: 0 0 22px; }
-    .auth { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:14px; border:1px solid var(--line); border-radius:14px; background:rgba(17,24,39,.78); margin-bottom:20px; }
-    input, textarea, select, button { font:inherit; }
-    input, textarea, select { width:100%; border:1px solid var(--line); border-radius:9px; background:#0a1220; color:#e5edf7; padding:10px 12px; }
-    textarea { min-height:84px; resize:vertical; line-height:1.4; }
-    input:focus, textarea:focus, select:focus { outline:2px solid #1d4ed8; outline-offset:1px; border-color:transparent; }
-    button { cursor:pointer; border:1px solid #1e4e73; border-radius:9px; background:#0c4a6e; color:#e0f2fe; padding:10px 14px; font-weight:650; }
-    button:hover { background:#075985; }
-    button:disabled { opacity:.45; cursor:not-allowed; }
-    button.secondary { background:#172033; border-color:var(--line); color:#dbeafe; }
-    .auth input { max-width: 520px; }
-    .pill { border:1px solid var(--line); border-radius:999px; padding:6px 11px; color:var(--muted); font-size:12px; }
-    .pill.ok { color:#86efac; border-color:#166534; }
-    .pill.bad { color:var(--err); border-color:#7f1d1d; }
-    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
-    .card { border:1px solid var(--line); border-radius:16px; padding:18px; background:rgba(17,24,39,.86); box-shadow:0 20px 60px rgba(0,0,0,.2); }
-    .card.wide { grid-column: 1 / -1; }
-    .card h2 { margin:0 0 6px; font-size:16px; }
-    .card p.hint { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.45; }
-    label { display:block; color:#b6c4d8; font-size:12px; font-weight:650; margin:10px 0 5px; }
-    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-    .row > * { flex: 0 0 auto; }
-    .check { display:flex; align-items:center; gap:8px; color:#b6c4d8; font-size:12px; font-weight:500; margin:12px 0 0; }
-    .check input { width:auto; }
-    .muted { color:var(--muted); font-size:12px; }
-    .error { color:var(--err); }
-    pre { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:10px; background:#070c15; padding:12px; font-size:12px; line-height:1.45; max-height:360px; overflow:auto; }
-    details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
-    summary { cursor:pointer; color:#bae6fd; font-weight:650; font-size:13px; }
-    .statusline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-    .step { color:var(--muted); font-size:12px; }
-    .desktop-embed { width:100%; aspect-ratio:16 / 9; margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#000; }
-    .desktop-embed[hidden] { display:none; }
-    .desktop-embed iframe { width:100%; height:100%; border:0; display:block; }
-    .desktop-embed:fullscreen { width:100vw; height:100vh; aspect-ratio:auto; border:0; border-radius:0; }
-    .card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; }
-    .card-head > div { min-width:0; }
-    .card-head button { flex:0 0 auto; align-self:flex-start; white-space:nowrap; }
-    .card-head h2 { margin:0 0 6px; }
-    .card-head .hint { margin:0; }
-    .browser-tabs { display:flex; align-items:flex-end; gap:2px; min-height:48px; margin-top:14px; padding:7px 5px 0; overflow-x:auto; border:1px solid var(--line); border-bottom-color:#31435d; border-radius:12px 12px 0 0; background:#0b1321; }
-    .browser-tab { display:flex; align-items:center; flex:0 0 auto; min-width:130px; max-width:270px; border:1px solid transparent; border-bottom:0; border-radius:10px 10px 0 0; background:#111a29; }
-    .browser-tab.active { background:#0f3652; border-color:#2c6c95; box-shadow:inset 0 2px 0 #38bdf8; }
-    .browser-tab .tab-name { flex:1 1 auto; min-width:0; max-width:225px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:9px 7px 9px 11px; border:0; border-radius:10px 0 0 0; background:transparent; color:#bed5ea; font-size:12.5px; font-weight:600; text-align:left; }
-    .browser-tab.active .tab-name { color:#f0f9ff; }
-    .browser-tab .tab-name:hover { background:rgba(56,189,248,.09); }
-    .browser-tab .tab-shot { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:33px; height:34px; padding:0; border:0; border-radius:0 10px 0 0; background:transparent; color:#8fb7d8; }
-    .browser-tab .tab-shot:hover { background:rgba(56,189,248,.15); color:#e0f2fe; }
-    .browser-tab .tab-shot svg { width:16px; height:16px; }
-    .tab-empty { padding:8px 9px 10px; color:var(--muted); font-size:12px; }
-    .tab-message { min-height:17px; margin-top:6px; }
-    .chat-log { display:flex; flex-direction:column; gap:14px; min-height:240px; max-height:520px; margin-top:14px; padding:14px; overflow-y:auto; border:1px solid var(--line); border-radius:12px; background:#070c15; }
-    .chat-empty { max-width:520px; margin:auto; color:var(--muted); font-size:13px; line-height:1.5; text-align:center; }
+    .navlink { border:1px solid var(--line); border-radius:999px; padding:6px 11px; font-size:12px; background:var(--panel-2); color:var(--text-2); display:inline-flex; align-items:center; gap:6px; font-weight:500; }
+    .navlink:hover { background:var(--surface); text-decoration:none; border-color:var(--line-strong); }
+    .navlink svg { width:14px; height:14px; }
+    main.workspace { flex:1; min-height:0; display:flex; padding:12px; gap:0; }
+    .desktop-panel, .chat-panel { display:flex; flex-direction:column; min-height:0; border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; background:var(--panel); box-shadow:0 10px 40px rgba(0,0,0,.12); }
+    .desktop-panel { flex:3 1 0; min-width:320px; }
+    .chat-panel { flex:1 1 0; min-width:240px; }
+    .panel-head { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border-bottom:1px solid var(--line); background:var(--panel); }
+    .panel-head > div { min-width:0; }
+    .panel-head h2 { margin:0; font-size:13px; font-weight:600; letter-spacing:.01em; }
+    .panel-head .hint { margin:2px 0 0; color:var(--muted); font-size:11.5px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .panel-head .row { flex:0 0 auto; gap:8px; }
+    .desktop-panel .panel-head { padding:10px 14px; }
+    .desktop-frame-wrap { position:relative; flex:1; min-height:0; background:#0b0b0c; }
+    .desktop-frame-wrap iframe { display:block; width:100%; height:100%; border:0; background:#0b0b0c; }
+    .desktop-loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; background:#0b0b0c; z-index:1; }
+    .desktop-loading[hidden] { display:none; }
+    .desktop-panel:fullscreen { width:100vw; height:100vh; border:0; border-radius:0; }
+    .desktop-panel:fullscreen .panel-head { display:none; }
+    .splitter { flex:0 0 8px; cursor:col-resize; position:relative; background:transparent; touch-action:none; }
+    .splitter::before { content:""; position:absolute; top:50%; left:50%; width:2px; height:44px; border-radius:99px; background:var(--line-strong); transform:translate(-50%,-50%); transition:background .15s, height .15s; }
+    .splitter:hover::before, .splitter:focus-visible::before, body.resizing .splitter::before { background:var(--accent); height:72px; }
+    body.resizing { cursor:col-resize; user-select:none; }
+    body.resizing iframe { pointer-events:none; }
+    .chat-tabs-wrap { flex:none; border-bottom:1px solid var(--line); background:var(--panel); }
+    .browser-tabs { display:flex; align-items:flex-end; gap:2px; min-height:40px; padding:6px 8px 0; overflow-x:auto; overflow-y:hidden; border-bottom:1px solid var(--line); background:transparent; }
+    .browser-tab { display:flex; align-items:center; flex:0 0 auto; min-width:112px; max-width:230px; border:1px solid transparent; border-bottom:0; border-radius:9px 9px 0 0; background:transparent; }
+    .browser-tab.active { background:var(--surface); border-color:var(--line-strong); border-bottom-color:var(--surface); box-shadow:inset 0 2px 0 var(--accent); }
+    .browser-tab .tab-name { flex:1 1 auto; min-width:0; max-width:190px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 7px 7px 10px; border:0; border-radius:9px 0 0 0; background:transparent; color:var(--text-2); font-size:11.5px; font-weight:500; text-align:left; }
+    .browser-tab.active .tab-name { color:var(--text); }
+    .browser-tab .tab-name:hover { background:rgba(255,255,255,.04); }
+    .browser-tab .tab-shot { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:29px; height:30px; padding:0; border:0; border-radius:0 9px 0 0; background:transparent; color:var(--muted); }
+    .browser-tab .tab-shot:hover { background:rgba(255,255,255,.06); color:var(--text); }
+    .browser-tab .tab-shot svg { width:14px; height:14px; }
+    .tab-empty { padding:7px 8px 9px; color:var(--muted); font-size:11.5px; }
+    .tab-message { min-height:16px; padding:3px 12px 6px; font-size:11px; }
+    .chat-log { flex:1 1 auto; min-height:0; margin:0; padding:16px; display:flex; flex-direction:column; gap:14px; overflow-y:auto; background:var(--bg); }
+    .chat-empty { max-width:420px; margin:auto; color:var(--muted); font-size:12px; line-height:1.5; text-align:center; }
     .chat-turn { display:flex; flex-direction:column; gap:8px; }
     .chat-row { display:flex; }
     .chat-row.user { justify-content:flex-end; }
     .chat-row.assistant { justify-content:flex-start; }
-    .chat-bubble { max-width:86%; padding:10px 12px; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:14px; font-size:13px; line-height:1.45; }
-    .chat-bubble.user { border-color:#1e4e73; border-bottom-right-radius:4px; background:#0b3550; color:#e8f5ff; }
-    .chat-bubble.assistant { border-bottom-left-radius:4px; background:#111827; }
-    .chat-bubble.assistant.error { border-color:#7f1d1d; background:#1d1218; }
+    .chat-bubble { max-width:88%; padding:9px 11px; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:14px; font-size:13px; line-height:1.48; }
+    .chat-bubble.user { border-color:rgba(122,170,255,.32); border-bottom-right-radius:4px; background:rgba(86,134,254,.16); color:var(--text); }
+    .chat-bubble.assistant { border-bottom-left-radius:4px; background:var(--panel-2); }
+    .chat-bubble.assistant.error { border-color:rgba(255,143,154,.35); background:rgba(255,143,154,.08); }
     .chat-text { white-space:pre-wrap; }
     .chat-text:empty { display:none; }
-    .chat-state { display:block; margin-bottom:5px; color:var(--muted); font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
-    .chat-state.busy { color:#7dd3fc; }
-    .chat-state.ok { color:#86efac; }
+    .chat-state { display:block; margin-bottom:4px; color:var(--muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .chat-state.busy { color:var(--accent); }
+    .chat-state.ok { color:var(--ok); }
     .chat-state.bad { color:var(--err); }
-    .chat-attachments { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+    .chat-attachments { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
     .chat-attachments:empty { display:none; }
-    .attachment-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .chat-composer { flex:none; border-top:1px solid var(--line); padding:10px 12px 12px; background:var(--panel); }
+    .chat-composer .attachment-list { margin:0 0 8px; }
+    .attachment-list { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
     .attachment-list:empty { display:none; }
-    .attachment-chip { display:inline-flex; align-items:center; gap:7px; max-width:275px; padding:5px 7px; border:1px solid var(--line); border-radius:9px; background:#0b1423; color:#dbeafe; font-size:12px; text-align:left; cursor:pointer; }
-    .attachment-chip:hover { border-color:#38bdf8; background:#0c1a2d; }
+    .attachment-chip { display:inline-flex; align-items:center; gap:6px; max-width:250px; padding:4px 6px; border:1px solid var(--line); border-radius:9px; background:var(--input); color:var(--text-2); font-size:11px; text-align:left; cursor:pointer; }
+    .attachment-chip:hover { border-color:var(--accent); background:var(--surface); }
     .attachment-chip.pending { cursor:default; }
-    .attachment-preview { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:36px; height:36px; overflow:hidden; border-radius:6px; background:#111827; color:var(--muted); font-size:8.5px; font-weight:700; letter-spacing:.03em; }
+    .attachment-preview { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:32px; height:32px; overflow:hidden; border-radius:6px; background:var(--surface); color:var(--muted); font-size:8px; font-weight:700; letter-spacing:.03em; }
     .attachment-preview img { display:block; width:100%; height:100%; object-fit:cover; }
-    .attachment-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
-    .attachment-name { max-width:178px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .attachment-meta { color:var(--muted); font-size:10.5px; }
-    .attachment-remove { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:22px; height:22px; padding:0; border:1px solid var(--line); border-radius:50%; background:#172033; color:#e2e8f0; font-size:14px; line-height:1; }
-    .attachment-remove:hover { border-color:#991b1b; background:#7f1d1d; }
-    .chat-input { min-height:88px; }
-    .chat-actions { margin-top:10px; }
-    .chat-actions #agentState { flex:1 1 220px; min-width:160px; }
-    #desktopCard { scroll-margin-top: 84px; }
-    .screenshot-wrap { position:relative; margin-top:14px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#000; }
+    .attachment-info { display:flex; flex-direction:column; gap:1px; min-width:0; }
+    .attachment-name { max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .attachment-meta { color:var(--muted); font-size:10px; }
+    .attachment-remove { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:20px; height:20px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--text); font-size:13px; line-height:1; }
+    .attachment-remove:hover { border-color:rgba(255,143,154,.4); background:rgba(255,143,154,.12); }
+    .chat-input { min-height:64px; max-height:150px; resize:none; background:var(--input); border-color:var(--line-strong); line-height:1.45; font-size:13px; }
+    .chat-actions { margin-top:8px; gap:7px; }
+    .chat-actions #agentState { flex:1 1 180px; min-width:100px; font-size:11px; }
+    .chat-composer button { padding:8px 11px; font-size:12px; }
+    .chat-composer textarea#agentInput { width:100%; }
+    input, textarea, select, button { font:inherit; }
+    input, textarea, select { width:100%; border:1px solid var(--line); border-radius:10px; background:var(--input); color:var(--text); padding:9px 10px; font-size:13px; }
+    textarea { resize:vertical; line-height:1.45; }
+    input:focus, textarea:focus, select:focus { outline:2px solid rgba(86,134,254,.5); outline-offset:1px; border-color:var(--accent-strong); }
+    button { cursor:pointer; border:1px solid var(--accent-strong); border-radius:10px; background:var(--accent-strong); color:#fff; padding:9px 13px; font-weight:600; font-size:13px; }
+    button:hover { background:#6a7bff; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    button.secondary { background:var(--surface); border-color:var(--line-strong); color:var(--text); }
+    button.secondary:hover { background:var(--surface-hover); }
+    button.icon-button { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; padding:0; border-radius:9px; background:transparent; border-color:transparent; color:var(--muted); font-size:18px; }
+    button.icon-button:hover { background:var(--surface); color:var(--text); }
+    .pill { border:1px solid var(--line); border-radius:999px; padding:4px 9px; color:var(--muted); font-size:11px; white-space:nowrap; }
+    .pill.ok { color:var(--ok); border-color:rgba(126,226,168,.35); }
+    .pill.bad { color:var(--err); border-color:rgba(255,143,154,.35); }
+    .muted { color:var(--muted); font-size:12px; }
+    .error { color:var(--err); }
+    label { display:block; color:var(--text-2); font-size:12px; font-weight:600; margin:10px 0 5px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .row > * { flex:0 0 auto; }
+    .check { display:flex; align-items:center; gap:8px; color:var(--text-2); font-size:12px; font-weight:500; margin:12px 0 0; }
+    .check input { width:auto; }
+    .statusline { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:10px; background:#0e0e10; padding:12px; font-family:var(--mono); font-size:11px; line-height:1.5; max-height:360px; overflow:auto; }
+    details { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+    summary { cursor:pointer; color:var(--text-2); font-weight:600; font-size:12px; }
+    .card { border:1px solid var(--line); border-radius:14px; padding:18px; background:var(--panel); }
+    .card.wide { grid-column:auto; }
+    .card h2 { margin:0 0 6px; font-size:15px; font-weight:600; }
+    .card p.hint { margin:0 0 14px; color:var(--muted); font-size:12px; line-height:1.45; }
+    .screenshot-wrap { position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center; padding:32px; background:rgba(0,0,0,.78); backdrop-filter:blur(4px); }
     .screenshot-wrap[hidden] { display:none; }
-    .screenshot-wrap img { display:block; width:100%; max-height:520px; object-fit:contain; background:#000; }
-    .screenshot-download { position:absolute; top:10px; right:10px; width:38px; height:38px; display:inline-flex; align-items:center; justify-content:center; border:1px solid #1e4e73; border-radius:10px; background:rgba(9,13,22,.86); color:#e0f2fe; text-decoration:none; backdrop-filter:blur(6px); }
-    .screenshot-download:hover { background:#0c4a6e; text-decoration:none; }
+    .screenshot-wrap img { display:block; max-width:min(1200px,92vw); max-height:82vh; object-fit:contain; border:1px solid var(--line-strong); border-radius:12px; background:#000; box-shadow:var(--shadow); }
+    .screenshot-download, .screenshot-close { position:fixed; top:18px; width:38px; height:38px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line-strong); border-radius:10px; background:rgba(27,27,28,.9); color:var(--text); text-decoration:none; backdrop-filter:blur(8px); z-index:41; }
+    .screenshot-download { right:64px; }
+    .screenshot-close { right:18px; padding:0; background:rgba(27,27,28,.9); border-color:var(--line-strong); color:var(--text); font-size:18px; }
+    .screenshot-download:hover, .screenshot-close:hover { background:var(--surface); text-decoration:none; }
+    .screenshot-download svg { width:17px; height:17px; }
     .screenshot-download[hidden] { display:none; }
-    .screenshot-download svg { width:18px; height:18px; }
-    @media (max-width: 820px) { .grid { grid-template-columns:1fr; } .card.wide { grid-column:auto; } .card-head { flex-direction:column; } header { align-items:flex-start; flex-direction:column; } }
+    dialog { border:1px solid var(--line-strong); border-radius:18px; background:var(--panel); color:var(--text); padding:0; box-shadow:var(--shadow); }
+    dialog::backdrop { background:rgba(0,0,0,.65); backdrop-filter:blur(6px); }
+    .modal { width:min(860px,92vw); max-height:88vh; display:none; }
+    .modal[open] { display:flex; flex-direction:column; }
+    .login-dialog { width:min(430px,92vw); }
+    .modal-head { flex:none; display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:18px 20px 14px; border-bottom:1px solid var(--line); }
+    .modal-head h2 { margin:0; font-size:16px; font-weight:600; }
+    .modal-head .hint { margin:4px 0 0; color:var(--muted); font-size:12px; line-height:1.4; }
+    .modal-body { flex:1; min-height:0; overflow-y:auto; padding:0 20px 20px; }
+    .modal .card { border:0; border-radius:0; padding:18px 0; background:transparent; border-bottom:1px solid var(--line); }
+    .modal .card:last-child { border-bottom:0; }
+    .modal .card h2 { font-size:14px; }
+    .modal .card p.hint { font-size:12px; }
+    .login-body { padding:18px 20px 20px; }
+    .login-body h2 { margin:0 0 8px; font-size:17px; font-weight:600; }
+    .login-body p { margin:0 0 14px; color:var(--muted); font-size:12px; line-height:1.5; }
+    .login-body label { margin-top:0; }
+    .login-error { min-height:18px; margin-top:8px; color:var(--err); font-size:12px; }
+    .hint { color:var(--muted); font-size:12px; line-height:1.45; }
+    [hidden] { display:none !important; }
+    @media (max-width: 1040px) {
+      body { overflow:auto; }
+      header { align-items:flex-start; flex-direction:column; gap:10px; }
+      main.workspace { flex-direction:column; overflow:visible; min-height:auto; }
+      .desktop-panel, .chat-panel { flex:0 0 auto !important; width:100%; min-width:0; }
+      .desktop-panel { height:58vh; min-height:360px; }
+      .chat-panel { height:52vh; min-height:380px; }
+      .splitter { display:none; }
+    }
   </style>
 </head>
 <body>
@@ -116,59 +184,90 @@
   <h1>Playwright <span>Desktop</span></h1>
   <nav>
     <button class="navlink" id="openDesktop" type="button">Open KDE desktop</button>
+    <button class="navlink" id="openSettings" type="button">Settings</button>
     <a class="navlink" href="/connect" target="_blank" rel="noopener">Connection guide</a>
     <a class="navlink" href="/docs" target="_blank" rel="noopener">API docs</a>
     <a class="navlink" href="/llms.txt" target="_blank" rel="noopener">LLM guide</a>
   </nav>
 </header>
-<main>
-  <p class="intro">
-    A persistent Debian KDE desktop with a visible browser (or your own browser attached over a VPN/SSH tunnel), Playwright automation, an AI browser agent and AI-generated Playwright tests.
-    Enter the API token from the engine deployment usage output. The initial VNC password is also in that usage output and can be changed below.
-  </p>
-
-  <div class="auth">
-    <input id="token" type="password" placeholder="Deployment API token" autocomplete="off" spellcheck="false">
-    <button id="saveToken" class="secondary">Save token</button>
-    <span id="tokenState" class="pill">token not loaded</span>
-  </div>
-
-  <div class="grid">
-    <section class="card wide" id="chatCard">
-      <div class="card-head">
-        <div>
-          <h2>Browser chat</h2>
-          <p class="hint">Chat with the agent about the active browser. The tabs below show every open tab; click a tab name to switch to it, or use its camera icon to capture a screenshot. Attach files or images to a message; images are resized to at most 500 KB before being passed to the model (use a vision-capable model to interpret images).</p>
-        </div>
-        <button id="newChat" class="secondary" type="button">New chat</button>
+<main class="workspace" id="workspace">
+  <section class="desktop-panel" id="desktopPanel">
+    <div class="panel-head">
+      <div>
+        <h2>Desktop</h2>
+        <p class="hint">Live KDE desktop. Click inside to interact; the agent shares this browser.</p>
       </div>
+      <div class="row">
+        <button id="fullscreenDesktop" class="secondary" type="button">Fullscreen</button>
+      </div>
+    </div>
+    <div class="desktop-frame-wrap">
+      <div id="desktopLoading" class="desktop-loading">Connecting to the desktop...</div>
+      <iframe id="desktopFrame" title="KDE desktop via noVNC" allow="clipboard-read; clipboard-write; fullscreen" allowfullscreen></iframe>
+    </div>
+  </section>
+  <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize browser chat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="75" tabindex="0"></div>
+  <section class="chat-panel" id="chatCard">
+    <div class="panel-head">
+      <div>
+        <h2>Browser chat</h2>
+        <p class="hint">Tabs, screenshots, files and agent replies.</p>
+      </div>
+      <button id="newChat" class="secondary" type="button">New chat</button>
+    </div>
+    <div class="chat-tabs-wrap">
       <div id="browserTabs" class="browser-tabs" role="tablist" aria-label="Open browser tabs"></div>
       <div id="chatBrowserMessage" class="muted tab-message"></div>
-      <div id="screenshotWrap" class="screenshot-wrap" hidden>
-        <img id="browserScreenshot" alt="Latest browser screenshot">
-        <a id="downloadScreenshot" class="screenshot-download" href="#" download="playwright-desktop-screenshot.png" title="Download screenshot" aria-label="Download screenshot" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
-          </svg>
-        </a>
-      </div>
-      <div id="chatLog" class="chat-log" aria-live="polite">
-        <div id="chatEmpty" class="chat-empty">No messages in this chat yet. Ask the agent to inspect the active tab, click, fill a form, or describe an attached file.</div>
-      </div>
+    </div>
+    <div id="chatLog" class="chat-log" aria-live="polite">
+      <div id="chatEmpty" class="chat-empty">No messages in this chat yet. Ask the agent to inspect the active tab, click, fill a form, or describe an attached file.</div>
+    </div>
+    <div class="chat-composer">
       <div id="pendingAttachments" class="attachment-list"></div>
-      <label for="agentInput">Message</label>
-      <textarea id="agentInput" class="chat-input" placeholder="Ask the agent to open a page, click, type, upload a file, or report what it sees."></textarea>
+      <textarea id="agentInput" class="chat-input" placeholder="Ask the agent to open a page, click, type, upload a file, or report what it sees." aria-label="Message"></textarea>
       <div class="row chat-actions">
         <input id="agentFiles" type="file" multiple hidden>
         <button id="attachFiles" class="secondary" type="button">Attach files</button>
         <button id="runAgent" type="button">Send</button>
         <span id="agentState" class="muted"></span>
       </div>
-    </section>
-
+    </div>
+  </section>
+</main>
+<div id="screenshotWrap" class="screenshot-wrap" hidden>
+  <img id="browserScreenshot" alt="Latest browser screenshot">
+  <a id="downloadScreenshot" class="screenshot-download" href="#" download="playwright-desktop-screenshot.png" title="Download screenshot" aria-label="Download screenshot" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+    </svg>
+  </a>
+  <button id="closeScreenshot" class="screenshot-close" type="button" title="Close screenshot" aria-label="Close screenshot">&times;</button>
+</div>
+<dialog id="loginDialog" class="modal login-dialog" aria-labelledby="loginTitle">
+  <form id="loginForm" class="login-body" novalidate>
+    <h2 id="loginTitle">Sign in</h2>
+    <p>Enter the deployment API token to use the desktop and chat. The token is in the engine deployment usage output or the <a href="/connect" target="_blank" rel="noopener">Connection guide</a>.</p>
+    <label for="loginToken">API token</label>
+    <input id="loginToken" type="password" placeholder="Deployment API token" autocomplete="off" spellcheck="false">
+    <div id="loginError" class="login-error" role="alert"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="loginSubmit" type="submit">Continue</button>
+      <button id="loginCancel" class="secondary" type="button" hidden>Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="settingsDialog" class="modal" aria-labelledby="settingsTitle">
+  <div class="modal-head">
+    <div>
+      <h2 id="settingsTitle">Settings</h2>
+      <p class="hint">Browser, connection, AI and desktop access.</p>
+    </div>
+    <button id="closeSettings" class="icon-button" type="button" aria-label="Close settings">&times;</button>
+  </div>
+  <div class="modal-body">
     <section class="card wide">
       <h2>Persistent browser</h2>
-      <p class="hint">Each browser engine keeps its own persistent profile, visible on the KDE desktop. Logins and cookies survive API restarts. Agent tasks and the command API share the active browser and run one at a time. Open tabs and their screenshot buttons are in the Browser chat above.</p>
+      <p class="hint">Each browser engine keeps its own persistent profile, visible on the KDE desktop. Logins and cookies survive API restarts. Agent tasks and the command API share the active browser and run one at a time. Open tabs and their screenshot buttons are in the chat panel.</p>
       <div class="statusline">
         <span id="browserState" class="pill">not checked</span>
         <button id="startBrowser">Start browser</button>
@@ -181,21 +280,6 @@
       </div>
       <div id="browserMessage" class="muted" style="margin-top:10px"></div>
     </section>
-
-    <section class="card wide" id="desktopCard">
-      <h2>KDE desktop</h2>
-      <p class="hint">Open the persistent KDE desktop and the active browser right here. Use it to log in, accept cookies or solve a CAPTCHA; the agent shares the same browser. The VNC password is required unless you disabled it.</p>
-      <div class="statusline">
-        <button id="openEmbeddedDesktop" type="button">Open embedded desktop</button>
-        <button id="closeEmbeddedDesktop" class="secondary" type="button" hidden>Close</button>
-        <button id="fullscreenDesktop" class="secondary" type="button" hidden>Fullscreen</button>
-        <a class="navlink" href="/vnc/vnc.html?autoconnect=true&resize=scale" target="_blank" rel="noopener">Open in new tab</a>
-      </div>
-      <div id="desktopEmbed" class="desktop-embed" hidden>
-        <iframe id="desktopFrame" title="KDE desktop via noVNC" allow="clipboard-read; clipboard-write" allowfullscreen></iframe>
-      </div>
-    </section>
-
     <section class="card wide" id="connectionCard">
       <h2>Browser connection</h2>
       <p class="hint">Use the browser already running on your computer instead of launching a new cloud browser. Start Chrome with remote debugging, then let this app reach it directly through a VPN, an existing tunnel, or an SSH port-forward that this app opens to your computer. The app controls the existing tabs and profile and does not close your browser when it disconnects.</p>
@@ -263,10 +347,9 @@
         <p class="muted" style="margin:10px 0 0">Your real browser profile, cookies and logins stay on your computer. The app can still take screenshots and run agent tasks on the attached tabs, but it cannot read files from the cloud desktop that are not on a page. Respect each site's terms and use official APIs or exports when they exist.</p>
       </details>
     </section>
-
     <section class="card wide" id="aiCard">
       <h2>AI settings</h2>
-      <p class="hint">Model endpoint used by browser agent tasks and generated Playwright tests. Changing these values applies immediately to new tasks and is saved on the persistent session data directory. The API key is write-only: it is never returned after saving.</p>
+      <p class="hint">Model endpoint used by browser agent tasks. Changing these values applies immediately to new tasks and is saved on the persistent session data directory. The API key is write-only: it is never returned after saving.</p>
       <div class="statusline">
         <span id="aiState" class="pill">not checked</span>
         <span id="aiMessage" class="muted"></span>
@@ -285,7 +368,6 @@
         <span class="muted">Saved values override the deployment environment on restart.</span>
       </div>
     </section>
-
     <section class="card wide">
       <h2>Desktop access</h2>
       <p class="hint">The noVNC connection uses the VNC password. Set a new one here at any time; changing it disconnects current noVNC sessions. The password field is hidden by default.</p>
@@ -302,35 +384,38 @@
         <span id="vncMessage" class="muted"></span>
       </div>
     </section>
-
-    <section class="card">
-      <h2>AI Playwright test</h2>
-      <p class="hint">The model writes a pytest-playwright test, runs it in an isolated headless browser, and repairs failures. Artifacts include failure screenshots, video and traces.</p>
-      <label for="testBrowser">Test browser</label>
-      <select id="testBrowser"></select>
-      <label for="testUrl">Start URL</label>
-      <input id="testUrl" placeholder="https://example.com/">
-      <label for="testGoal">What should the test verify?</label>
-      <textarea id="testGoal" placeholder="Verify the page has the title 'Example Domain' and a visible H1."></textarea>
-      <label for="testContext">Extra context (optional)</label>
-      <textarea id="testContext" style="min-height:58px" placeholder="Known selectors, expected data, constraints..."></textarea>
-      <div class="row" style="margin-top:12px">
-        <button id="runTest">Generate and run test</button>
-        <span id="testState" class="muted"></span>
+    <section class="card wide" id="accessCard">
+      <h2>API access</h2>
+      <p class="hint">The control panel keeps your deployment API token in this browser only. Use this to switch tokens or sign out.</p>
+      <div class="statusline">
+        <span id="tokenState" class="pill">token not loaded</span>
+        <button id="changeToken" class="secondary" type="button">Enter a different token</button>
+        <button id="signOut" class="secondary" type="button">Sign out</button>
       </div>
-      <div id="testOutput" style="margin-top:12px"></div>
     </section>
   </div>
-</main>
-
+</dialog>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const tokenInput = $("token");
   const STORAGE_KEY = "playwright_desktop_api_token";
   const CHAT_STORAGE_KEY = "playwright_desktop_chat_id";
+  const SPLIT_KEY = "playwright_desktop_split_ratio";
   const ATTACHMENT_ICON = "FILE";
+  const loginDialog = $("loginDialog");
+  const loginTokenInput = $("loginToken");
+  const settingsDialog = $("settingsDialog");
+  const workspace = $("workspace");
+  const desktopPanel = $("desktopPanel");
+  const chatPanel = $("chatCard");
+  const splitter = $("splitter");
   let screenshotUrl = "";
+  let loginBlocking = true;
+  let desktopBaseUrl = "/vnc/vnc.html?autoconnect=true&resize=scale";
+  let vncAuthEnabled = true;
+  let currentVncPassword = "";
+  let splitRatio = 0.75;
+  let splitDragging = false;
   let token = localStorage.getItem(STORAGE_KEY) || "";
   let chatId = localStorage.getItem(CHAT_STORAGE_KEY) || "";
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(chatId)) {
@@ -345,7 +430,6 @@
   let pendingAttachments = [];
   let currentPages = [];
   let sendingMessage = false;
-  tokenInput.value = token;
 
   function setPill(el, text, kind) {
     el.textContent = text;
@@ -355,7 +439,8 @@
   function setToken(value, save) {
     token = value.trim();
     if (save) localStorage.setItem(STORAGE_KEY, token);
-    setPill($("tokenState"), token ? "token loaded" : "token not loaded", token ? "ok" : "");
+    const state = $("tokenState");
+    if (state) setPill(state, token ? "token loaded" : "token not loaded", token ? "ok" : "");
   }
 
   async function api(path, options = {}) {
@@ -372,10 +457,41 @@
         const data = await response.json();
         message = (data.error && data.error.message) || message;
       } catch (_) {}
+      if (response.status === 401) {
+        token = "";
+        localStorage.removeItem(STORAGE_KEY);
+        setToken("", false);
+        showLogin("The API token was rejected. Enter a valid token.", true);
+      }
       throw new Error(message);
     }
     const type = response.headers.get("content-type") || "";
     return type.includes("application/json") ? response.json() : response;
+  }
+
+  function showLogin(message = "", blocking = true) {
+    loginBlocking = blocking;
+    const error = $("loginError");
+    if (error) error.textContent = message || "";
+    const cancel = $("loginCancel");
+    if (cancel) cancel.hidden = blocking;
+    loginTokenInput.value = "";
+    if (loginDialog && !loginDialog.open) loginDialog.showModal();
+    setTimeout(() => loginTokenInput.focus(), 0);
+  }
+
+  async function initializeUi() {
+    if (!token) return;
+    connectionDirty = false;
+    connectionLoaded = false;
+    pendingAttachments = [];
+    renderPendingAttachments();
+    $("agentInput").value = "";
+    setAgentState("");
+    await refreshDesktop();
+    await refreshBrowser();
+    await refreshAi();
+    await loadChat();
   }
 
   function clear(el) { el.replaceChildren(); }
@@ -526,14 +642,6 @@
         "Connected browser is active. Choose a managed engine to switch back, or use the Connection guide to connect your computer.";
     }
 
-    const testSelect = $("testBrowser");
-    const current = testSelect.value || "chromium";
-    const available = engines.filter((engine) => engine.available && engine.id !== "external");
-    testSelect.replaceChildren(
-      ...available.map((engine) => new Option(engine.id === "chromium" ? engine.label + " (default)" : engine.label, engine.id)),
-    );
-    testSelect.value = Array.from(testSelect.options).some((option) => option.value === current) ? current : "chromium";
-    testSelect.disabled = available.length === 0;
   }
 
   let connectionDirty = false;
@@ -664,14 +772,43 @@
     setPill($("vncState"), enabled ? "VNC auth enabled" : "VNC auth disabled", enabled ? "ok" : "bad");
   }
 
+  function currentDesktopUrl() {
+    let url = desktopBaseUrl;
+    if (vncAuthEnabled && currentVncPassword) {
+      url += (url.includes("?") ? "&" : "?") + "password=" + encodeURIComponent(currentVncPassword);
+    }
+    return url;
+  }
+
+  function applyDesktopFrame(force = false) {
+    const frame = $("desktopFrame");
+    if (!frame) return;
+    const url = currentDesktopUrl();
+    if (force || frame.getAttribute("src") !== url) {
+      frame.setAttribute("src", url);
+    }
+    const loading = $("desktopLoading");
+    if (loading) loading.hidden = true;
+  }
+
   async function refreshDesktop() {
     if (!token) return;
     try {
       const data = await api("/v1/desktop");
-      setVncEnabled(data.vnc_auth_enabled !== false);
+      vncAuthEnabled = data.vnc_auth_enabled !== false;
+      currentVncPassword = String(data.vnc_password || "");
+      if (typeof data.desktop_url === "string" && data.desktop_url) {
+        desktopBaseUrl = data.desktop_url;
+      }
+      setVncEnabled(vncAuthEnabled);
+      applyDesktopFrame();
     } catch (error) {
       setPill($("vncState"), "error", "bad");
       $("vncMessage").textContent = error.message;
+      const loading = $("desktopLoading");
+      if (loading && !$("desktopFrame").getAttribute("src")) {
+        loading.textContent = "Could not load the desktop: " + error.message;
+      }
     }
   }
 
@@ -684,20 +821,162 @@
     return result;
   }
 
-  $("saveToken").addEventListener("click", async () => {
-    setToken(tokenInput.value, true);
-    connectionDirty = false;
-    connectionLoaded = false;
-    pendingAttachments = [];
-    renderPendingAttachments();
-    $("agentInput").value = "";
-    setAgentState("");
-    await refreshBrowser();
-    await refreshConnection();
-    await refreshAi();
-    await refreshDesktop();
-    await loadChat();
+  $("loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = loginTokenInput.value.trim();
+    if (!candidate) {
+      $("loginError").textContent = "Enter the deployment API token.";
+      return;
+    }
+    $("loginSubmit").disabled = true;
+    $("loginError").textContent = "";
+    try {
+      const response = await fetch("/v1/desktop", {
+        headers: { Authorization: "Bearer " + candidate },
+      });
+      if (!response.ok) {
+        $("loginError").textContent = response.status === 401
+          ? "The API token was rejected."
+          : "Could not verify the token (HTTP " + response.status + ").";
+        return;
+      }
+      setToken(candidate, true);
+      loginBlocking = true;
+      $("loginDialog").close();
+      $("loginCancel").hidden = true;
+      await initializeUi();
+    } catch (error) {
+      $("loginError").textContent = "Could not verify the token: " + error.message;
+    } finally {
+      $("loginSubmit").disabled = false;
+    }
   });
+
+  $("loginCancel").addEventListener("click", () => {
+    if (!loginBlocking) $("loginDialog").close();
+  });
+
+  loginDialog.addEventListener("cancel", (event) => {
+    if (loginBlocking) event.preventDefault();
+  });
+
+  loginDialog.addEventListener("click", (event) => {
+    if (event.target === loginDialog && !loginBlocking) loginDialog.close();
+  });
+
+  $("openSettings").addEventListener("click", async () => {
+    if (!token) {
+      showLogin("", true);
+      return;
+    }
+    await Promise.all([refreshBrowser(), refreshAi(), refreshDesktop()]);
+    if (!token) return;
+    if (!settingsDialog.open) settingsDialog.showModal();
+  });
+
+  $("closeSettings").addEventListener("click", () => settingsDialog.close());
+
+  settingsDialog.addEventListener("click", (event) => {
+    if (event.target === settingsDialog) settingsDialog.close();
+  });
+
+  $("changeToken").addEventListener("click", () => {
+    settingsDialog.close();
+    showLogin("", false);
+  });
+
+  $("signOut").addEventListener("click", () => {
+    token = "";
+    localStorage.removeItem(STORAGE_KEY);
+    setToken("", false);
+    settingsDialog.close();
+    const frame = $("desktopFrame");
+    if (frame) frame.removeAttribute("src");
+    const loading = $("desktopLoading");
+    if (loading) {
+      loading.hidden = false;
+      loading.textContent = "Sign in to load the desktop.";
+    }
+    showLogin("", true);
+  });
+
+  function splitBounds() {
+    const style = getComputedStyle(workspace);
+    const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    const total = Math.max(1, workspace.clientWidth - padding - splitter.offsetWidth);
+    const minChat = Math.min(240, total * 0.42);
+    const minDesktop = Math.min(320, total * 0.55);
+    let min = minDesktop / total;
+    let max = 1 - minChat / total;
+    if (min >= max) {
+      min = 0.5;
+      max = 0.5;
+    }
+    return { min, max, total };
+  }
+
+  function setSplitRatio(value, persist = false) {
+    const bounds = splitBounds();
+    const ratio = Math.min(bounds.max, Math.max(bounds.min, value));
+    splitRatio = ratio;
+    desktopPanel.style.flexGrow = String(ratio);
+    chatPanel.style.flexGrow = String(1 - ratio);
+    splitter.setAttribute("aria-valuemin", "0");
+    splitter.setAttribute("aria-valuemax", "100");
+    splitter.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+    if (persist) localStorage.setItem(SPLIT_KEY, String(ratio));
+  }
+
+  function updateSplitFromPointer(event) {
+    if (!splitDragging) return;
+    const rect = workspace.getBoundingClientRect();
+    const style = getComputedStyle(workspace);
+    const paddingLeft = parseFloat(style.paddingLeft) || 0;
+    const paddingRight = parseFloat(style.paddingRight) || 0;
+    const total = Math.max(1, rect.width - paddingLeft - paddingRight - splitter.offsetWidth);
+    const left = event.clientX - rect.left - paddingLeft - splitter.offsetWidth / 2;
+    setSplitRatio(left / total);
+  }
+
+  splitter.addEventListener("pointerdown", (event) => {
+    if (window.matchMedia("(max-width: 1040px)").matches) return;
+    splitDragging = true;
+    try {
+      splitter.setPointerCapture(event.pointerId);
+    } catch (_) {}
+    document.body.classList.add("resizing");
+    event.preventDefault();
+  });
+
+  splitter.addEventListener("pointermove", (event) => {
+    if (splitDragging) updateSplitFromPointer(event);
+  });
+
+  const endSplitDrag = (event) => {
+    if (!splitDragging) return;
+    splitDragging = false;
+    document.body.classList.remove("resizing");
+    if (event && event.pointerId !== undefined) {
+      try {
+        splitter.releasePointerCapture(event.pointerId);
+      } catch (_) {}
+    }
+    localStorage.setItem(SPLIT_KEY, String(splitRatio));
+  };
+  splitter.addEventListener("pointerup", endSplitDrag);
+  splitter.addEventListener("pointercancel", endSplitDrag);
+
+  splitter.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 0.05 : 0.02;
+    setSplitRatio(splitRatio + (event.key === "ArrowRight" ? step : -step), true);
+  });
+
+  {
+    const stored = Number(localStorage.getItem(SPLIT_KEY));
+    setSplitRatio(Number.isFinite(stored) && stored > 0.1 && stored < 0.95 ? stored : 0.75, false);
+  }
 
   $("startBrowser").addEventListener("click", async () => {
     $("browserMessage").textContent = "Starting the browser on the KDE desktop...";
@@ -842,38 +1121,22 @@
     }
   });
 
-  function openEmbeddedDesktop() {
-    const frame = $("desktopFrame");
-    if (!frame.getAttribute("src")) {
-      frame.src = "/vnc/vnc.html?autoconnect=true&resize=scale";
-    }
-    $("desktopEmbed").hidden = false;
-    $("closeEmbeddedDesktop").hidden = false;
-    $("fullscreenDesktop").hidden = false;
-    $("desktopCard").scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  $("openDesktop").addEventListener("click", () => {
+    window.open(currentDesktopUrl(), "_blank", "noopener");
+  });
 
-  function closeEmbeddedDesktop() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    }
-    $("desktopFrame").removeAttribute("src");
-    $("desktopEmbed").hidden = true;
-    $("closeEmbeddedDesktop").hidden = true;
-    $("fullscreenDesktop").hidden = true;
-  }
-
-  $("openDesktop").addEventListener("click", openEmbeddedDesktop);
-  $("openEmbeddedDesktop").addEventListener("click", openEmbeddedDesktop);
-  $("closeEmbeddedDesktop").addEventListener("click", closeEmbeddedDesktop);
   $("fullscreenDesktop").addEventListener("click", async () => {
-    const box = $("desktopEmbed");
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await box.requestFullscreen();
+      else await $("desktopPanel").requestFullscreen();
     } catch (error) {
       $("browserMessage").textContent = error.message;
     }
+  });
+
+  document.addEventListener("fullscreenchange", () => {
+    const button = $("fullscreenDesktop");
+    if (button) button.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen";
   });
 
   $("vncDisable").addEventListener("change", () => {
@@ -912,9 +1175,10 @@
         body: disabled ? { disabled: true } : { password },
       });
       setVncEnabled(result.vnc_auth_enabled);
+      await refreshDesktop();
       if (result.vnc_auth_enabled) {
         $("vncPassword").value = "";
-        $("vncMessage").textContent = "VNC password updated. Reconnect noVNC with the new password.";
+        $("vncMessage").textContent = "VNC password updated. The desktop will reconnect with the new password.";
       } else {
         $("vncMessage").textContent = "VNC authentication disabled. Anyone with the desktop URL can connect.";
       }
@@ -1309,113 +1573,26 @@
     $("agentInput").focus();
   });
 
-  function renderTest(job) {
-    clear($("testOutput"));
-    const latest = job.attempts && job.attempts.length ? job.attempts[job.attempts.length - 1] : null;
-    if (latest) {
-      const log = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = "Runner output (attempt " + latest.attempt + ", " + latest.status + ")";
-      log.appendChild(summary);
-      log.appendChild(pre(latest.output || "(no output)"));
-      $("testOutput").appendChild(log);
-    }
-    if (latest && latest.artifacts && latest.artifacts.length) {
-      const details = document.createElement("details");
-      details.open = true;
-      const summary = document.createElement("summary");
-      summary.textContent = "Artifacts (" + latest.artifacts.length + ")";
-      details.appendChild(summary);
-      for (const artifact of latest.artifacts) {
-        const link = document.createElement("a");
-        link.href = "#";
-        link.className = "artifact-link";
-        link.dataset.url = artifact.url;
-        link.dataset.type = artifact.content_type;
-        link.dataset.filename = artifact.path.split("/").pop() || "artifact";
-        link.style.display = "block";
-        link.style.margin = "7px 0";
-        link.textContent = "Download " + artifact.path + (artifact.size ? " (" + artifact.size + " bytes)" : "");
-        details.appendChild(link);
-      }
-      $("testOutput").appendChild(details);
-    }
-    if (job.code || latest) {
-      const details = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = "Generated test code";
-      details.appendChild(summary);
-      details.appendChild(pre(job.code || latest.code || ""));
-      $("testOutput").appendChild(details);
-    }
-    if (job.error) {
-      const el = pre(job.error);
-      el.className = "error";
-      $("testOutput").appendChild(el);
-    }
-  }
-
-  async function pollTest(jobId) {
-    for (;;) {
-      const job = await api("/v1/tests/" + encodeURIComponent(jobId));
-      $("testState").textContent = job.status + (job.stage ? " · " + job.stage : "");
-      renderTest(job);
-      if (["completed", "failed"].includes(job.status)) return;
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-    }
-  }
-
-  $("runTest").addEventListener("click", async () => {
-    const url = $("testUrl").value.trim();
-    const goal = $("testGoal").value.trim();
-    if (!url || !goal) { $("testOutput").textContent = "URL and goal are required."; return; }
-    clear($("testOutput"));
-    $("testState").textContent = "submitting...";
-    try {
-      const job = await api("/v1/tests", {
-        method: "POST",
-        body: {
-          url,
-          goal,
-          context: $("testContext").value.trim() || undefined,
-          browser: $("testBrowser").value || "chromium",
-        },
-      });
-      await pollTest(job.id);
-    } catch (error) {
-      $("testState").textContent = "";
-      clear($("testOutput"));
-      const el = pre(error.message);
-      el.className = "error";
-      $("testOutput").appendChild(el);
-    }
+  $("closeScreenshot").addEventListener("click", () => {
+    $("screenshotWrap").hidden = true;
   });
 
-  $("testOutput").addEventListener("click", async (event) => {
-    const link = event.target.closest("a.artifact-link");
-    if (!link) return;
-    event.preventDefault();
-    try {
-      const response = await api(link.dataset.url);
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = objectUrl;
-      anchor.download = link.dataset.filename || "artifact";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-    } catch (error) {
-      alert("Could not download the artifact: " + error.message);
+  $("screenshotWrap").addEventListener("click", (event) => {
+    if (event.target === $("screenshotWrap")) $("screenshotWrap").hidden = true;
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("screenshotWrap").hidden) {
+      $("screenshotWrap").hidden = true;
     }
   });
 
   setToken(token, false);
-  refreshBrowser();
-  loadChat();
-  refreshAi();
-  refreshDesktop();
+  if (token) {
+    initializeUi();
+  } else {
+    showLogin("", true);
+  }
   setInterval(refreshBrowser, 15000);
 })();
 </script>

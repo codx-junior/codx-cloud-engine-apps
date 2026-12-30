@@ -87,8 +87,9 @@ class Settings(BaseSettings):
     connect_proxy_port: int = Field(default=9334, ge=1_024, le=65_535)
     connect_max_streams: int = Field(default=64, ge=1, le=512)
     # Optional current VNC password, supplied by the installer and updated by
-    # PUT /v1/desktop/vnc. It is only shown on the password-protected /connect
-    # guide and is never returned by the public status API.
+    # PUT /v1/desktop/vnc. The protected /connect guide and the authenticated
+    # control panel receive it (the panel builds the noVNC iframe URL); it is
+    # never returned by an unauthenticated route.
     vnc_password: SecretStr | None = None
     page_text_max_chars: int = Field(default=100_000, ge=1_000, le=1_000_000)
     page_links_max: int = Field(default=200, ge=0, le=2_000)

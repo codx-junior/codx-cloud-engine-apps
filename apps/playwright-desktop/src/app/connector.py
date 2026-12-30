@@ -297,32 +297,65 @@ class ConnectorService:
 
     async def _activate_proxy_connector(self) -> None:
         proxy_url = f"socks5://127.0.0.1:{self.settings.connect_proxy_port}"
-        try:
-            await self.browser.activate_proxy(proxy_url)
-        except AppError as exc:
-            self._error = exc.message
-            await self._send_control(
-                {
-                    "type": "notice",
-                    "level": "warning",
-                    "message": (
-                        "The proxy connector is connected, but the app could not route "
-                        f"its managed browser through it: {exc.message}"
-                    ),
-                }
-            )
-            return
-        except Exception as exc:
-            self._error = str(exc)
-            logger.warning("Could not activate the browser proxy connector", exc_info=True)
-            await self._send_control(
-                {
-                    "type": "notice",
-                    "level": "warning",
-                    "message": f"The proxy connector is connected, but browser activation failed: {exc}",
-                }
-            )
-            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(20.0, self.settings.browser_start_timeout_seconds + 15.0)
+        waiting_notice = False
+        while True:
+            try:
+                await self.browser.activate_proxy(proxy_url)
+                break
+            except AppError as exc:
+                active_tasks = bool(getattr(self.browser, "active_agent_tasks", ()))
+                # A service restart starts BROWSER_AUTOSTART at the same time the
+                # outbound connector reconnects.  Wait for that short browser
+                # start/switch to finish instead of giving up and leaving the
+                # managed browser on the wrong network.
+                if (
+                    exc.code in {"task_busy", "browser_busy"}
+                    and not active_tasks
+                    and loop.time() < deadline
+                ):
+                    if not waiting_notice:
+                        waiting_notice = True
+                        with contextlib.suppress(Exception):
+                            await self._send_control(
+                                {
+                                    "type": "notice",
+                                    "level": "info",
+                                    "message": (
+                                        "Proxy connected; waiting for the browser to "
+                                        "finish starting so it can restart through your network."
+                                    ),
+                                }
+                            )
+                    await asyncio.sleep(0.5)
+                    continue
+                self._error = exc.message
+                await self._send_control(
+                    {
+                        "type": "notice",
+                        "level": "warning",
+                        "message": (
+                            "The proxy connector is connected, but the app could not route "
+                            f"its managed browser through it: {exc.message}"
+                        ),
+                    }
+                )
+                return
+            except Exception as exc:
+                self._error = str(exc)
+                logger.warning("Could not activate the browser proxy connector", exc_info=True)
+                await self._send_control(
+                    {
+                        "type": "notice",
+                        "level": "warning",
+                        "message": (
+                            "The proxy connector is connected, but browser activation "
+                            f"failed: {exc}"
+                        ),
+                    }
+                )
+                return
         self._error = ""
         await self._send_control(
             {

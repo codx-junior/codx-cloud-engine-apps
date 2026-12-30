@@ -1462,7 +1462,7 @@ class BrowserService:
         if self.active_agent_tasks or self._lock.locked():
             raise conflict(
                 "task_busy",
-                "The browser is in use. Finish the current task and rerun the proxy connector.",
+                "The browser is in use. Finish the current task or wait for it to become idle, then rerun the proxy connector.",
             )
         if self._connection.mode != "managed":
             await self.update_connection(BrowserConnection(mode="managed"))
@@ -1479,7 +1479,7 @@ class BrowserService:
         if self.active_agent_tasks or self._lock.locked():
             raise conflict(
                 "task_busy",
-                "The browser is in use. Finish the current task and rerun the proxy connector.",
+                "The browser is in use. Finish the current task or wait for it to become idle, then rerun the proxy connector.",
             )
         if (
             self._proxy_url == proxy_url
@@ -1493,7 +1493,7 @@ class BrowserService:
             if self.active_agent_tasks:
                 raise conflict(
                     "task_busy",
-                    "The browser is in use. Finish the current task and rerun the proxy connector.",
+                    "The browser is in use. Finish the current task or wait for it to become idle, then rerun the proxy connector.",
                 )
             previous = self._proxy_url
             self._proxy_url = proxy_url
