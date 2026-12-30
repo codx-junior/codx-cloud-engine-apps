@@ -12,12 +12,20 @@ team that wants a shared, always-on browser workstation.
   `/vnc/vnc.html?autoconnect=true&resize=scale`. The control panel can open it embedded
   in the page or in a new tab. A VNC password protects the desktop unless explicitly
   disabled.
-- **Selectable persistent browser engines**: Chromium (default), Google Chrome, Microsoft
-  Edge, Firefox and WebKit. Each engine keeps its own persistent profile, so logins,
-  cookies, profile data and downloads survive API restarts and browser switching; open
-  tabs are not guaranteed to survive a restart. One engine is active at a time, and
-  switching engines restarts the browser. A human can log in or solve a CAPTCHA in the
-  same browser the API and agent use.
+- **Selectable persistent browser engines**: Google Chrome (default), Chromium,
+  Microsoft Edge, Firefox and WebKit. Each engine keeps its own persistent profile.
+  Logins, cookies, profile data and downloads survive API restarts; switching engines
+  switches to that engine's saved profile. New installs use Chrome, while an existing
+  install that already has a Chromium profile and no saved engine choice keeps using
+  Chromium to preserve its logins. One engine is active at a time, and switching
+  engines restarts the browser. A human can log in or solve a CAPTCHA in the same
+  browser the API and agent use.
+- **Normal-browser launch for Chrome-family engines**: Chrome, Chromium and Edge are
+  started as ordinary browser processes with a persistent profile and a fixed loopback
+  remote-debugging port; browser-use and Playwright attach over CDP afterwards. Unlike
+  Playwright's own launcher, the process is not started with automation switches, so
+  the visible desktop browser looks and behaves like one started by hand. This is the
+  same launch pattern the reverse connector uses on the user's computer.
 - **Attach your own browser**: instead of using the cloud browser, attach over Chrome
   DevTools Protocol (CDP) to a browser already running on the user's computer. Reach it
   through a VPN route, an existing tunnel, or an SSH local port-forward that the app
@@ -25,10 +33,12 @@ team that wants a shared, always-on browser workstation.
   watchers and agent tasks then use the user's real tabs, cookies and profile, and
   disconnecting never shuts that browser down.
 - **Reverse connector for NAT and firewalls**: a password-protected `/connect` guide
-  shows the deployment tokens and one-line commands. The client script starts or
-  reuses a local Chrome/Chromium and opens **outbound** authenticated WebSockets to the
-  app, so the user's computer needs no public IP or inbound port. The app exposes that
-  browser on a loopback bridge and switches its browser connection to it.
+  shows the deployment tokens and one-line commands. The client script opens
+  **outbound** authenticated WebSockets to the app, so the user's computer needs no
+  public IP or inbound port. Browser mode starts or reuses a local Chrome/Chromium and
+  the app exposes it on a loopback CDP bridge. Proxy mode needs no Chrome and exposes
+  the computer's network as a loopback SOCKS5 egress for the app's managed cloud
+  browser.
 - **Playwright command API** for deterministic navigation, clicking, typing, form
   handling, reading page text and screenshots. The browser tab bar in the control
   panel shows every open tab; each tab has a screenshot icon after its name, and the
@@ -57,6 +67,11 @@ team that wants a shared, always-on browser workstation.
 - `browser-use` runs in flash mode by default, which removes optional reasoning fields
   from the action JSON for smaller OpenAI-compatible models. Set `AGENT_FLASH_MODE=false`
   to use the full reasoning prompt.
+- DeepSeek browser tasks use an adapter that repairs its occasional flattened action
+  JSON (`{"tab_id": "..."}` instead of `{"action": [{"switch": {"tab_id": "..."}}]}`),
+  retries malformed tool calls with a targeted correction, and records model usage.
+  This prevents the task from exhausting browser-use's response-format retries before
+  it can switch tabs or open the requested pages.
 - **Runtime AI settings**: the control panel can change the OpenAI-compatible base URL,
   model id and API key without redeploying. The key is write-only and stored mode `0600`
   on the session data volume; saved values override the deployment environment on
@@ -100,10 +115,11 @@ speaks the chat-completions API; DeepSeek is the default:
 | `PUBLIC_URL` | `https://<CJ_HOSTNAME>` | Public base URL used in `/connect` commands and scripts. Set it when the app is served through a custom domain/path. |
 | `VNC_PASSWORD` | generated | Optional hidden VNC password. Six to eight letters or digits. Leave blank to generate a random one, or set to `disabled` to turn off VNC authentication. |
 | `BROWSER_CDP_URL` | — | Optional CDP endpoint of an existing browser to attach to instead of launching one. Can also be configured at runtime with `PUT /v1/browser/connection`. |
-| `CONNECT_TOKEN` | generated | Token used by the outbound `/scripts/connect.*` client and `/v1/connect/*` WebSocket endpoints. It can open the browser bridge but is not a general API token. |
+| `CONNECT_TOKEN` | generated | Token used by the outbound `/scripts/connect.*` client and `/v1/connect/*` WebSocket endpoints. It can open the browser or proxy bridge but is not a general API token. |
 | `CONNECT_PASSWORD` | generated | HTTP Basic password for the `/connect` guide. The guide can show the API token, connector token and current VNC password. |
-| `CONNECT_PORT` | `9333` | Loopback port on the app server used by the reverse browser bridge. |
-| `CONNECT_ENABLED` | `true` | Set to `false` to disable the outbound connector and `/scripts/connect.*` endpoints. |
+| `CONNECT_PORT` | `9333` | Loopback port on the app server used by the reverse browser (CDP) bridge. |
+| `CONNECT_PROXY_PORT` | `9334` | Loopback port on the app server used by the reverse SOCKS5 proxy bridge. |
+| `CONNECT_ENABLED` | `true` | Set to `false` to disable the outbound connector, its proxy mode and `/scripts/connect.*` endpoints. |
 
 `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` are the deployment defaults. They can be
 changed at runtime from the control panel or `PUT /v1/ai`; the saved override lives in
@@ -199,8 +215,9 @@ the volume first.
    `/docs` and `/llms.txt`.
 2. Paste the API token and save it in the browser. The token is only stored in that
    browser's `localStorage`.
-3. In the **Persistent browser** card choose the browser engine (Chromium is the
-   default), then press **Start browser**. Open the **KDE desktop** card to view it
+3. In the **Persistent browser** card choose the browser engine (Google Chrome is the
+   default; Chromium is the fallback when Chrome is not installed), then press **Start
+   browser**. Open the **KDE desktop** card to view it
    embedded in the page (or open it in a new tab) and enter the VNC password to log into
    whatever services you need. Use the **Desktop access** card to set a new VNC password
    or disable VNC authentication.
@@ -226,13 +243,13 @@ contain a fuller client guide; `GET /docs` is OpenAPI UI.
 | `GET /v1/desktop` | Desktop URL, link information and whether VNC authentication is enabled. |
 | `PUT /v1/desktop/vnc` | Set a new VNC password (`{"password":"..."}`) or disable VNC authentication (`{"disabled":true}`). |
 | `GET /v1/browser` | Persistent browser status, current engine, available engines, pages and command names. |
-| `GET /v1/browser/connection` | Managed/external mode, effective CDP URL and redacted SSH-tunnel status. |
+| `GET /v1/browser/connection` | Managed/external mode, effective CDP URL, redacted SSH-tunnel status and reverse-connector status (browser CDP or proxy mode). |
 | `PUT /v1/browser/connection` | Save the managed browser choice, a direct CDP endpoint, or an SSH tunnel to the user's computer. |
 | `GET /v1/ai` | Current AI base URL, model, whether an API key is configured, and whether the values come from saved settings or the environment. |
 | `PUT /v1/ai` | Change the AI base URL/model and optionally replace the write-only API key. |
 | `GET /connect` | Password-protected (HTTP Basic) connection guide with tokens and one-line client commands. |
-| `GET /scripts/connect.sh` | POSIX client installer/launcher for Linux, macOS, ChromeOS Linux and Termux. |
-| `GET /scripts/connect.ps1` | Windows PowerShell client launcher. |
+| `GET /scripts/connect.sh` | POSIX client installer/launcher for Linux, macOS, ChromeOS Linux and Termux. Add `?mode=proxy` for the reverse SOCKS5 proxy. |
+| `GET /scripts/connect.ps1` | Windows PowerShell client launcher. Add `?mode=proxy` for the reverse SOCKS5 proxy. |
 | `GET /scripts/connect.py` | The Python connector client (standard library only). |
 | `PUT /v1/browser/engine` | Select and switch the persistent browser engine (`chromium`, `chrome`, `msedge`, `firefox` or `webkit`). |
 | `POST /v1/browser/start` | Launch the persistent browser on the desktop. |
@@ -388,6 +405,39 @@ Windows PowerShell:
 irm https://<your-app-host>/scripts/connect.ps1 | iex
 ```
 
+#### Proxy mode: use the user's computer as the cloud browser's network
+
+The same connector can run without Chrome and turn the user's computer into the outbound
+network path for the app's managed cloud browser:
+
+```bash
+curl -fsSL "https://<your-app-host>/scripts/connect.sh?mode=proxy" | sh -
+```
+
+```powershell
+irm "https://<your-app-host>/scripts/connect.ps1?mode=proxy" | iex
+```
+
+Proxy mode still opens only outbound authenticated WebSockets. The app runs a loopback
+SOCKS5 bridge on `CONNECT_PROXY_PORT` (default `9334`), switches its browser connection
+to the managed cloud browser, and starts or restarts that browser with
+`--proxy-server=socks5://127.0.0.1:<port>`, `--proxy-bypass-list=<-loopback>` and
+`--disable-quic`. The user's computer needs Python 3 but not Chrome or a browser
+profile. It does not close the user's local browser. Proxy mode uses the managed cloud
+browser's persistent profile, not the local browser's profile; sign in again in the cloud
+browser if that profile lacks the session.
+
+The connected command must stay running. If the computer already has a browser-mode
+connector, starting proxy mode replaces that control session and the app stops driving
+the local browser. Traffic from the cloud browser leaves through the user's internet
+connection; sites see the user's IP, and the app and its agents can reach TCP hosts
+reachable from that computer. Use this only on a computer and network the deployment is
+allowed to use, and stop the connector to revoke it. When the proxy disconnects, the app
+drops the proxy setting; if the managed browser was idle it closes, otherwise it closes
+before its next use. Later browser launches do not use the proxy. If an agent task is
+active when proxy mode connects, the app reports that the browser is busy; finish the
+task and rerun the connector.
+
 On first use the command prompts for the **Connector token** from the guide and saves
 it mode `0600` in the user's config directory. To skip the prompt, set
 `PW_CONNECT_TOKEN` in the environment. The Python client uses only the standard
@@ -397,15 +447,18 @@ the ChromeOS Linux container with Chromium installed. Native Android Chrome cann
 attached; Termux + Termux:X11 + Chromium is experimental, while the app's managed cloud
 browser remains the normal Android option.
 
-The client connects to the app's public HTTPS name, so `CONNECT_PORT` stays on
-`127.0.0.1` and is never published. The client token can open the browser bridge but
-cannot read the API or run tasks; the API token works as a connector token as well.
-Only one connector control session is active at a time; a new one replaces the old
-one. Stopping the connector leaves the app's browser connection pointed at the
-loopback bridge until the user switches back to a managed profile. The local browser is
-not shut down. Activating the connector replaces the saved browser connection,
-including any saved external SSH tunnel or SSH key; the `/connect` guide and the
-runtime API are the places to restore another connection.
+The client connects to the app's public HTTPS name, so `CONNECT_PORT` and
+`CONNECT_PROXY_PORT` stay on `127.0.0.1` and are never published. The client token can
+open either the browser or proxy bridge but cannot read the API or run tasks; the API
+token works as a connector token as well. Only one connector control session is active
+at a time; a new connection replaces the old one, regardless of mode. Stopping a
+browser-mode connector leaves the app's browser connection pointed at the loopback
+bridge until the user switches back to a managed profile. The local browser is not shut
+down. Stopping a proxy-mode connector drops the proxy and closes the managed browser it
+was using (or closes it before its next use if a task was still running). Activating a
+connector replaces the saved browser connection, including any saved external SSH tunnel
+or SSH key; the `/connect` guide and the runtime API are the places to restore another
+connection.
 
 The user's browser keeps its real profile, history, cookies and open tabs. Closing or
 switching the app connection only disconnects the CDP controller; it does not shut that
@@ -423,6 +476,25 @@ human login or sanctioned integration.
 
 `AGENT_MAX_CONCURRENT_TASKS` (default `4`) caps how many agent tasks the service runs
 at once; extra tasks stay queued.
+
+## Sites that challenge the managed browser
+
+Cloudflare and similar bot-protection systems may challenge a browser because of its
+automation fingerprint, its network/IP, or the site's own rules. The managed
+Chrome-family browser now starts the installed Chrome binary as a normal profile with a
+fixed loopback debug port. That removes Playwright's automation switches and matches the
+connector's launch, which avoids many false positives. It does not defeat CAPTCHAs,
+access controls, or network/IP blocks, and the app never tries to bypass them.
+
+- If a login page shows a CAPTCHA or human-verification challenge, open the KDE desktop
+  over noVNC, complete it manually in the visible browser, and let the profile save the
+  cookies. Then retry the agent task.
+- If a site blocks the cloud host's network/IP, no browser launch flag changes that.
+  Use the reverse connector on your own computer: browser mode drives your local
+  browser, while proxy mode keeps the managed cloud browser but sends its traffic
+  through your network. Upwork's Cloudflare protection, for example, rejects this app
+  host's datacenter IP even for a normal Chrome launch; a proxy-mode connector uses your
+  own egress.
 
 ## Page watchers
 
@@ -607,21 +679,27 @@ app user and a `known_hosts` file under the session data directory. No separate
 systemd unit or root helper is installed for tunnels; the tunnel runs as a child of the
 API process and is stopped when the connection is closed or retargeted.
 
-The reverse connector runs in the same API process. It opens a loopback TCP listener on
-`CONNECT_PORT` only while a client control WebSocket is connected. Each accepted local
-CDP connection is paired with an outbound stream WebSocket from the client. The
-connector client scripts (`connect.sh`, `connect.ps1`, `connect.py`) and the `/connect`
-guide live in the app's static source and are embedded in `install.sh`; nginx proxies
-the WebSocket paths with `Upgrade`/`Connection` headers and a 12-hour read timeout.
+The reverse connector runs in the same API process. It opens a loopback listener only
+while a client control WebSocket is connected. Browser mode listens for CDP on
+`CONNECT_PORT` and pairs each local connection with an outbound stream WebSocket from
+the client. Proxy mode listens for SOCKS5 on `CONNECT_PROXY_PORT`; each CONNECT target
+is sent over the control WebSocket and the client opens that destination TCP connection
+before opening its stream. The connector client scripts (`connect.sh`, `connect.ps1`,
+`connect.py`) support both modes and the `/connect` guide documents them; they live in
+the app's static source and are embedded in `install.sh`; nginx proxies the WebSocket
+paths with `Upgrade`/`Connection` headers and a 12-hour read timeout.
 
 The generated test is a pytest-playwright file. It runs headless with
 `--tracing=retain-on-failure`, `--video=retain-on-failure` and
 `--screenshot=only-on-failure`. Artifacts live under the test job's attempt folder.
 
-Chromium, Chrome and Edge are launched through browser-use's `BrowserSession` with
-headless mode off, then Playwright connects over CDP. Firefox and WebKit are launched as
-Playwright persistent contexts and are driven by the app's browser-agnostic JSON-action
-agent. The Chromium-family agent uses `browser-use==0.13.14` intentionally: it is
+Chrome, Chromium and Edge are launched directly by the app with a persistent profile
+and a fixed loopback remote-debugging port, then browser-use and Playwright attach over
+CDP. The launched process has no Playwright automation switches and no
+`--enable-automation`; the same command-line shape is used by the reverse connector on
+the user's computer. Firefox and WebKit are launched as Playwright persistent contexts
+and are driven by the app's browser-agnostic JSON-action agent. The Chromium-family
+agent uses `browser-use==0.13.14` intentionally: it is
 action-based rather than executing model-written Python in the API process. Tests
 generated by the model are isolated in the separate runner account and can run against
 Chromium, Chrome, Edge, Firefox or WebKit.
@@ -676,15 +754,19 @@ Chromium, Chrome, Edge, Firefox or WebKit.
   The app records the current VNC password in a mode-0600 state file under its data
   directory (including changes made through `PUT /v1/desktop/vnc`) so the guide can
   show it; the public status API and `/v1/desktop` do not return it.
-- The connector token (`CONNECT_TOKEN`) opens the browser bridge only, not the general
-  API. The public `/scripts/connect.*` files embed no credentials; the client prompts
-  for the token and stores it mode `0600` in the user's config directory. The loopback
-  bridge port (`CONNECT_PORT`) is not published. The connector uses outbound WebSockets
-  to the app's normal HTTPS endpoint, so it does not require a public IP or inbound
-  firewall rule on the user's computer.
-- A connector can drive the local browser's existing tabs and sessions. Only run it
-  with a dedicated browser profile the deployment is allowed to control. One control
-  session is active at a time; a new connection replaces the old one.
+- The connector token (`CONNECT_TOKEN`) opens the browser or proxy bridge, not the
+  general API. The public `/scripts/connect.*` files embed no credentials; the client
+  prompts for the token and stores it mode `0600` in the user's config directory. The
+  loopback bridge ports (`CONNECT_PORT` and `CONNECT_PROXY_PORT`) are not published.
+  The connector uses outbound WebSockets to the app's normal HTTPS endpoint, so it does
+  not require a public IP or inbound firewall rule on the user's computer.
+- A browser-mode connector can drive the local browser's existing tabs and sessions.
+  Only run it with a dedicated browser profile the deployment is allowed to control.
+  A proxy-mode connector makes the computer's network the managed browser's egress; any
+  client with the API token can then use a network path from that computer. Only connect
+  a computer and network the deployment is allowed to use, and stop the proxy when it is
+  not needed. One control session is active at a time; a new connection replaces the old
+  one.
 - Runtime AI settings are write-only for the API key: `GET /v1/ai` returns only whether
   a key is configured. The saved override stores the key in mode-0600
   `ai-settings.json` on the data directory, so anyone who can read the app data or make
@@ -741,16 +823,23 @@ KDE.
   Agent tasks on different tabs run concurrently through separate CDP controllers;
   tasks on the same tab are serialized. The controllers share the profile, so a human
   using the desktop can still race an API call on the same tab.
+- A site's CAPTCHA, access-control challenge, or IP/network block is not something the
+  app defeats. The managed browser can look like a normal Chrome process, but a human
+  may still need to sign in or solve a challenge over noVNC, and sites that block the
+  cloud host's IP require the connected browser or a network path through the user's
+  machine.
 - The attached-browser mode works with Chrome-family CDP endpoints. Firefox, WebKit and
   other non-CDP browsers cannot be attached. The app takes over the existing context;
   it cannot isolate an attached browser from the user's other tabs, extensions or
   normal browsing. The app cannot read arbitrary files on the user's computer, so page
   uploads still need files copied to the mapped `/mnt/user-volume`.
-- The reverse connector is also Chrome-family/CDP only and one control session is
-  active at a time. Its client scripts require Python 3; Windows has a PowerShell
-  wrapper that finds it. Native Android Chrome cannot be attached; Termux + X11 +
-  Chromium is experimental. The connector stores its token in the client config
-  directory and the app stores no list of connected client devices.
+- The reverse connector's browser mode is Chrome-family/CDP only and one control
+  session is active at a time. Proxy mode forwards TCP through SOCKS5; it does not
+  forward UDP. It is tested with the Chromium-family managed browsers (the default
+  engine); Firefox and WebKit use Playwright's proxy option. Its client scripts require
+  Python 3; Windows has a PowerShell wrapper that finds it. Native Android Chrome cannot
+  be attached; Termux + X11 + Chromium is experimental. The connector stores its token
+  in the client config directory and the app stores no list of connected client devices.
 - AI test generation currently targets public flows. It does not hand the persistent
   browser's cookies or logins to generated tests. Use an agent task for authenticated
   flows or a dedicated test account.

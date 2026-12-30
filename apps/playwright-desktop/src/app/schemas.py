@@ -160,6 +160,9 @@ class ConnectorStatus(BaseModel):
     running: bool = False
     control_connected: bool = False
     port: int = 9333
+    mode: str = "browser"
+    proxy_port: int = 9334
+    proxy_running: bool = False
     streams: int = 0
     pending: int = 0
     error: str = ""

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Outbound browser connector for Playwright Desktop.
+"""Outbound connector for Playwright Desktop.
 
-The connector starts or reuses a local Chrome-family browser with remote
-debugging, then opens outbound WebSockets to the Playwright Desktop app. The
-app exposes that browser on its own loopback CDP bridge; no inbound port or
-public IP is needed on the user's computer.
+Browser mode starts or reuses a local Chrome-family browser with remote
+debugging and exposes it to the app over a loopback CDP bridge. Proxy mode
+exposes this computer's network as a SOCKS5 egress for the app's managed cloud
+browser. Both use outbound WebSockets, so no inbound port or public IP is
+needed on the user's computer.
 """
 
 from __future__ import annotations
@@ -476,8 +477,11 @@ def forget_token(app_url: str) -> None:
     save_config(config)
 
 
-async def connect_control(app_url: str, token: str) -> WebSocket:
-    url = websocket_url(app_url, "/v1/connect/control?activate=1")
+async def connect_control(app_url: str, token: str, mode: str = "browser") -> WebSocket:
+    if mode == "proxy":
+        url = websocket_url(app_url, "/v1/connect/control?mode=proxy&activate=0")
+    else:
+        url = websocket_url(app_url, "/v1/connect/control?activate=1")
     return await WebSocket.connect(
         url,
         headers={"Authorization": f"Bearer {token}"},
@@ -537,11 +541,88 @@ async def pipe_stream(stream_id: str, app_url: str, token: str, browser_port: in
                 await writer.wait_closed()
 
 
+async def pipe_proxy_stream(
+    stream_id: str,
+    app_url: str,
+    token: str,
+    host: str,
+    port: int,
+    control: WebSocket,
+) -> None:
+    """Open the destination from this computer and tunnel it to the app."""
+    websocket: WebSocket | None = None
+    writer: asyncio.StreamWriter | None = None
+    reader: asyncio.StreamReader | None = None
+    try:
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port),
+                timeout=20,
+            )
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                await control.send_text(
+                    json.dumps(
+                        {
+                            "type": "stream_error",
+                            "id": stream_id,
+                            "message": f"Could not connect to {host}:{port}: {exc}",
+                        }
+                    )
+                )
+            return
+        websocket = await WebSocket.connect(
+            websocket_url(
+                app_url,
+                "/v1/connect/stream/" + urllib.parse.quote(stream_id, safe=""),
+            ),
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        async def tcp_to_ws() -> None:
+            assert websocket is not None
+            assert reader is not None
+            while True:
+                data = await reader.read(65_536)
+                if not data:
+                    return
+                await websocket.send_binary(data)
+
+        async def ws_to_tcp() -> None:
+            assert websocket is not None
+            assert writer is not None
+            while True:
+                opcode, data = await websocket.recv()
+                if opcode == 0x2 and data:
+                    writer.write(data)
+                    await writer.drain()
+
+        tasks = {asyncio.create_task(tcp_to_ws()), asyncio.create_task(ws_to_tcp())}
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                task.result()
+    except Exception as exc:
+        print(f"Proxy stream stopped: {exc}", file=sys.stderr)
+    finally:
+        if websocket is not None:
+            await websocket.close()
+        if writer is not None:
+            with contextlib.suppress(Exception):
+                writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+
+
 async def drive_control(
     control: WebSocket,
     app_url: str,
     token: str,
     browser_port: int,
+    mode: str = "browser",
 ) -> None:
     tasks: set[asyncio.Task[Any]] = set()
     ping_stop = asyncio.Event()
@@ -566,18 +647,61 @@ async def drive_control(
                 continue
             kind = message.get("type")
             if kind == "hello":
-                print(
-                    f"Connected to {message.get('app') or 'Playwright Desktop'} "
-                    f"(bridge port {message.get('bridge_port')})."
-                )
+                app_name = message.get("app") or "Playwright Desktop"
+                if message.get("mode") == "proxy":
+                    print(
+                        f"Connected to {app_name} as a network proxy "
+                        f"(SOCKS5 bridge 127.0.0.1:{message.get('proxy_port')})."
+                    )
+                else:
+                    print(
+                        f"Connected to {app_name} "
+                        f"(bridge port {message.get('bridge_port')})."
+                    )
             elif kind == "open":
                 stream_id = str(message.get("id") or "")
-                if stream_id:
+                if not stream_id:
+                    continue
+                target = message.get("target")
+                if isinstance(target, dict):
+                    host = str(target.get("host") or "")
+                    try:
+                        port = int(target.get("port") or 0)
+                    except (TypeError, ValueError):
+                        port = 0
+                    if not host or not 1 <= port <= 65_535:
+                        with contextlib.suppress(Exception):
+                            await control.send_text(
+                                json.dumps(
+                                    {
+                                        "type": "stream_error",
+                                        "id": stream_id,
+                                        "message": "Invalid proxy target.",
+                                    }
+                                )
+                            )
+                        continue
+                    task = asyncio.create_task(
+                        pipe_proxy_stream(stream_id, app_url, token, host, port, control)
+                    )
+                elif mode == "proxy":
+                    with contextlib.suppress(Exception):
+                        await control.send_text(
+                            json.dumps(
+                                {
+                                    "type": "stream_error",
+                                    "id": stream_id,
+                                    "message": "Missing proxy target.",
+                                }
+                            )
+                        )
+                    continue
+                else:
                     task = asyncio.create_task(
                         pipe_stream(stream_id, app_url, token, browser_port)
                     )
-                    tasks.add(task)
-                    task.add_done_callback(tasks.discard)
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
             elif kind == "notice":
                 prefix = "Warning: " if message.get("level") == "warning" else ""
                 print(prefix + str(message.get("message") or ""))
@@ -604,14 +728,15 @@ async def maintain_connection(args: argparse.Namespace) -> None:
     token, prompted = resolve_token(app_url, explicit, config)
     delay = 1.0
     while True:
-        await ensure_local_browser(
-            args.browser_port,
-            no_browser=args.no_browser,
-            no_sandbox=args.no_sandbox,
-            wait=args.browser_wait,
-        )
+        if args.mode != "proxy":
+            await ensure_local_browser(
+                args.browser_port,
+                no_browser=args.no_browser,
+                no_sandbox=args.no_sandbox,
+                wait=args.browser_wait,
+            )
         try:
-            control = await connect_control(app_url, token)
+            control = await connect_control(app_url, token, args.mode)
         except WebSocketAuthError as exc:
             if explicit:
                 print(str(exc), file=sys.stderr)
@@ -633,9 +758,15 @@ async def maintain_connection(args: argparse.Namespace) -> None:
         remember_token(app_url, token, args.browser_port)
         if prompted:
             print(f"Token saved for {app_url} in {config_path()}.")
-        print("The app can now use this computer's browser. Press Ctrl+C to stop the connector.")
+        if args.mode == "proxy":
+            print(
+                "The app can now route its managed browser through this computer. "
+                "Press Ctrl+C to stop the connector."
+            )
+        else:
+            print("The app can now use this computer's browser. Press Ctrl+C to stop the connector.")
         try:
-            await drive_control(control, app_url, token, args.browser_port)
+            await drive_control(control, app_url, token, args.browser_port, args.mode)
         except WebSocketClosed:
             pass
         except Exception as exc:
@@ -648,7 +779,10 @@ async def maintain_connection(args: argparse.Namespace) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Connect this computer's Chrome/Chromium browser to Playwright Desktop."
+        description=(
+            "Connect this computer's Chrome/Chromium browser, or its network as a "
+            "SOCKS5 proxy, to Playwright Desktop."
+        )
     )
     parser.add_argument(
         "--app-url",
@@ -661,10 +795,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Connector token from the app's protected /connect guide.",
     )
     parser.add_argument(
+        "--mode",
+        choices=("browser", "proxy"),
+        default=os.environ.get("PW_CONNECT_MODE", "browser").strip().lower() or "browser",
+        help=(
+            "browser (default) attaches this computer's browser over CDP; "
+            "proxy exposes this computer's network as a SOCKS5 egress for the "
+            "app's managed cloud browser."
+        ),
+    )
+    parser.add_argument(
         "--browser-port",
         type=int,
         default=9222,
-        help="Local Chrome remote-debugging port (default: 9222).",
+        help="Local Chrome remote-debugging port (default: 9222; unused in proxy mode).",
     )
     parser.add_argument(
         "--no-browser",

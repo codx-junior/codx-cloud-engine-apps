@@ -44,11 +44,14 @@ example to log in or solve a CAPTCHA).
 ## 2. Persistent browser commands
 
 There is one active browser at a time. By default it is a managed persistent browser
-launched on the cloud desktop. Chromium is the default; Chrome, Edge, Firefox and WebKit
-are also available. Each engine keeps a separate profile, so
-logins, cookies and profile data survive API restarts and engine switches; open tabs
-may not. A human using noVNC and an API client drive the same browser, so coordinate
-with the person at the desktop.
+launched on the cloud desktop. Google Chrome is the default; Chromium, Edge, Firefox and
+WebKit are also available (Chromium is used when Chrome is not installed). Chrome,
+Chromium and Edge are started as ordinary browser processes with a fixed loopback
+debugging port and then driven over CDP, without Playwright's automation switches;
+Firefox and WebKit use Playwright persistent contexts. Each engine keeps a separate
+profile, so logins, cookies and profile data survive API restarts and switching back to
+that engine; open tabs may not. A human using noVNC and an API client drive the same
+browser, so coordinate with the person at the desktop.
 
     GET  /v1/browser
     PUT  /v1/browser/engine            {"engine":"firefox"}
@@ -165,20 +168,36 @@ copy-ready commands:
     curl -fsSL https://<app>/scripts/connect.sh | sh -
     irm https://<app>/scripts/connect.ps1 | iex      # Windows PowerShell
 
-The client starts or reuses a local Chrome/Chromium with a dedicated profile and
-remote debugging on port 9222, then opens outbound authenticated WebSockets to the
-app's normal HTTPS hostname. The app exposes it on its loopback bridge
-`http://127.0.0.1:CONNECT_PORT` (default 9333) and switches the browser connection
-to that URL automatically. No inbound port or public IP is needed on the computer.
-The first run prompts for the connector token and stores it mode 0600 on the client.
-The public `/scripts/connect.py`, `.sh` and `.ps1` files contain no credentials.
+In browser mode the client starts or reuses a local Chrome/Chromium with a dedicated
+profile and remote debugging on port 9222, then opens outbound authenticated
+WebSockets to the app's normal HTTPS hostname. The app exposes it on its loopback
+bridge `http://127.0.0.1:CONNECT_PORT` (default 9333) and switches the browser
+connection to that URL automatically. No inbound port or public IP is needed on the
+computer. The first run prompts for the connector token and stores it mode 0600 on the
+client. The public `/scripts/connect.py`, `.sh` and `.ps1` files contain no credentials.
 
-The connector token can open the browser bridge but is not a general API token; the
-API token is also accepted for convenience. One control session is active at a time
-(a new one replaces the old). Stopping the connector leaves the saved browser
-connection pointed at the loopback bridge until the caller switches back to a managed
-profile with `PUT /v1/browser/engine` or `PUT /v1/browser/connection`. Native Android
-Chrome cannot be attached; Termux + Termux:X11 + Chromium is experimental.
+Proxy mode does not need Chrome. It exposes this computer's network to the app's
+managed cloud browser:
+
+    curl -fsSL "https://<app>/scripts/connect.sh?mode=proxy" | sh -
+    irm "https://<app>/scripts/connect.ps1?mode=proxy" | iex   # Windows PowerShell
+
+The app opens a loopback SOCKS5 bridge on `127.0.0.1:CONNECT_PROXY_PORT` (default
+9334), switches to the managed cloud browser, and starts or restarts it with that
+proxy. Keep the connector running. When it stops, the app drops the proxy and closes
+the managed browser it was using (or closes it before the next use if a task was still
+running); later browser launches do not use the proxy. While connected, cloud-browser
+traffic leaves through this computer's internet connection and the app can reach TCP
+hosts reachable from it, so connect only a computer and network you trust. Proxy mode
+uses the managed cloud browser's own profile, not the local browser's profile. Browser
+and proxy modes share one control session; a new connection replaces the other mode.
+
+The connector token can open the browser or proxy bridge but is not a general API
+token; the API token is also accepted for convenience. One control session is active at
+a time (a new one replaces the old). Stopping a browser-mode connector leaves the saved
+browser connection pointed at the loopback bridge until the caller switches back to a
+managed profile with `PUT /v1/browser/engine` or `PUT /v1/browser/connection`. Native
+Android Chrome cannot be attached; Termux + Termux:X11 + Chromium is experimental.
 
 Selecting a normal managed browser engine through `PUT /v1/browser/engine` exits the
 external connection and returns to a cloud browser profile. To keep a direct CDP URL

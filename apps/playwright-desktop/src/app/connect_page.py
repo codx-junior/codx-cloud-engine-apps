@@ -19,6 +19,7 @@ def render_connect_page(
     vnc_password: str,
     vnc_auth_enabled: bool,
     connect_port: int,
+    connect_proxy_port: int,
     connect_enabled: bool,
 ) -> str:
     base = base_url.rstrip("/")
@@ -32,6 +33,16 @@ def render_connect_page(
     powershell_token = connect_token.replace("'", "''")
     windows_token_command = (
         f"$env:PW_CONNECT_TOKEN='{powershell_token}'; irm {base}/scripts/connect.ps1 | iex"
+    )
+    proxy_linux_command = f'curl -fsSL "{base}/scripts/connect.sh?mode=proxy" | sh -'
+    proxy_linux_token_command = (
+        f'curl -fsSL "{base}/scripts/connect.sh?mode=proxy" | '
+        f"PW_CONNECT_TOKEN={shlex.quote(connect_token)} sh -"
+    )
+    proxy_windows_command = f'irm "{base}/scripts/connect.ps1?mode=proxy" | iex'
+    proxy_windows_token_command = (
+        f"$env:PW_CONNECT_TOKEN='{powershell_token}'; "
+        f'irm "{base}/scripts/connect.ps1?mode=proxy" | iex'
     )
     if vnc_auth_enabled:
         if vnc_password:
@@ -54,9 +65,11 @@ def render_connect_page(
         )
     else:
         status = (
-            f'<p class="hint">The connector exposes your local browser through '
-            f"this app's loopback bridge on port <code>{connect_port}</code>. "
-            "It opens outbound WebSockets to this app, so it works behind NAT "
+            f'<p class="hint">The default connector exposes your local browser through '
+            f"this app's loopback CDP bridge on port <code>{connect_port}</code>. "
+            f"Proxy mode exposes your computer's network through a loopback SOCKS5 "
+            f"bridge on port <code>{connect_proxy_port}</code> for the managed cloud "
+            "browser. Both modes use outbound WebSockets, so they work behind NAT "
             "and provider firewalls; no inbound port is opened on your computer.</p>"
         )
     return f"""<!doctype html>
@@ -112,7 +125,7 @@ def render_connect_page(
       <tr><td>Connector token</td><td><div class="row">{_code(connect_token, 'connector-token')}<button type="button" data-copy="connector-token">Copy</button></div></td></tr>
       <tr><td>Connection-guide password</td><td>{_code(connect_password, 'guide-password')}<span class="hint"> (the HTTP Basic password for this page)</span></td></tr>
     </table>
-    <p class="hint">The connector token can open this app's browser bridge only; it cannot read the API, control the desktop, or run agent tasks. The API token can do those things. Treat both as secrets.</p>
+    <p class="hint">The connector token can open this app's browser or proxy bridges only; it cannot read the API, control the desktop, or run agent tasks. The API token can do those things. Treat both as secrets.</p>
   </section>
 
   <section class="card">
@@ -128,6 +141,26 @@ def render_connect_page(
     <p class="hint">Non-interactive PowerShell one-liner:</p>
     <pre><code>{html.escape(windows_token_command)}</code></pre>
     <p class="hint">The Windows script needs Python 3; if it is missing, the script prints the install command. On ChromeOS, run the Linux command inside the Terminal app / Linux container. The connector starts a local Chromium/Chrome with its own profile if the debug port is not already open.</p>
+  </section>
+
+  <section class="card">
+    <h2>Use this computer as the network proxy</h2>
+    <p class="hint">Proxy mode does not launch Chrome. It makes this computer the outbound network path for the app's managed cloud browser. The app opens a loopback SOCKS5 bridge on <strong>127.0.0.1:{connect_proxy_port}</strong>, switches to its managed browser if needed, and restarts that browser through the proxy. You only need Python 3; Chrome is not required.</p>
+    <p><strong>Linux, macOS, ChromeOS Linux container, and Termux</strong></p>
+    <pre><code>{html.escape(proxy_linux_command)}</code></pre>
+    <p class="hint">Non-interactive one-liner using the token directly:</p>
+    <pre><code>{html.escape(proxy_linux_token_command)}</code></pre>
+    <p><strong>Windows PowerShell</strong></p>
+    <pre><code>{html.escape(proxy_windows_command)}</code></pre>
+    <p class="hint">Non-interactive PowerShell one-liner:</p>
+    <pre><code>{html.escape(proxy_windows_token_command)}</code></pre>
+    <ul>
+      <li>Keep this command running. Closing it, pressing Ctrl+C, or losing the connection stops the proxy; the app stops using it and closes the managed browser it had restarted.</li>
+      <li>Proxy mode switches the app to its managed cloud browser. It stops driving any browser connected in the normal browser mode; your local browser is not closed.</li>
+      <li>Proxy mode uses the managed cloud browser's own persistent profile and cookies, not your local Chrome profile. Sign in again there if the cloud profile does not already have the session; your local browser and its tabs are untouched.</li>
+      <li>If an agent task is already running, finish it and rerun this command so the cloud browser can restart through the proxy.</li>
+      <li>The cloud browser's web traffic leaves through this computer's internet connection. Sites see this computer's IP, and the app and its agents can reach hosts reachable from this computer. Only run this on a computer and network you trust, and stop the connector to revoke access.</li>
+    </ul>
   </section>
 
   <section class="card">
@@ -157,7 +190,8 @@ def render_connect_page(
       <li>The CDP bridge listens only on the app server's loopback. Do not expose port 9222 or the bridge port publicly.</li>
       <li>Prefer official APIs, exports, notifications, or webhooks when a service provides them. Use the browser for your own logged-in duties when no supported API covers the work.</li>
       <li>Do not use this to bypass CAPTCHAs, access controls, or anti-bot challenges, or where a site's terms prohibit automation.</li>
-      <li>The connector supports Chrome/Chromium/Edge family browsers over CDP. Firefox and WebKit cannot be attached this way.</li>
+      <li>Proxy mode makes this computer an internet egress for the app's managed browser. Any client with the API token can use that network path while the connector is connected. Stop the proxy connector when it is not needed.</li>
+      <li>The browser connector supports Chrome/Chromium/Edge family browsers over CDP. Firefox and WebKit cannot be attached this way.</li>
     </ul>
   </section>
 </main>

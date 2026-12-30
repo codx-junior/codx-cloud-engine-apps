@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import http.server
 import json
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 import urllib.request
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +25,12 @@ import pytest
 
 from app.agent import AgentResult
 from app.browser import BrowserService
+from app.browsers import read_selected_engine
 from app.config import Settings
 from app.llm import extract_python_code
 from app.main import create_app
+from app.schemas import GotoCommand
+from app.socks5 import handshake as socks5_handshake
 from app.testlab import TestService
 
 TOKEN = "test-token-" + "x" * 32
@@ -192,6 +197,37 @@ def site_url() -> str:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_socks5_handshake_accepts_domain_target():
+    class Writer:
+        def __init__(self) -> None:
+            self.data = bytearray()
+
+        def write(self, data: bytes) -> None:
+            self.data.extend(data)
+
+        async def drain(self) -> None:
+            return None
+
+    async def scenario() -> None:
+        reader = asyncio.StreamReader()
+        host = "example.com"
+        reader.feed_data(b"\x05\x01\x00")
+        reader.feed_data(
+            b"\x05\x01\x00\x03"
+            + bytes([len(host)])
+            + host.encode("ascii")
+            + (443).to_bytes(2, "big")
+        )
+        reader.feed_eof()
+        writer = Writer()
+        target = await socks5_handshake(reader, writer)  # type: ignore[arg-type]
+        assert target.host == host
+        assert target.port == 443
+        assert bytes(writer.data) == b"\x05\x00"
+
+    asyncio.run(scenario())
 
 
 def test_extract_python_code():
@@ -367,6 +403,133 @@ def test_select_visible_page_prefers_focused_tab(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def _browser_use_output_format() -> type[Any]:
+    from browser_use.agent.views import AgentOutput
+    from browser_use.tools.service import Tools
+
+    return AgentOutput.type_with_custom_actions_flash_mode(Tools().registry.create_action_model())
+
+
+def test_browser_use_output_repair_handles_flattened_actions():
+    from app.deepseek_llm import repair_agent_output
+
+    output_format = _browser_use_output_format()
+
+    # Already valid output is accepted unchanged.
+    valid = {
+        "memory": "switch to Upwork",
+        "action": [{"switch": {"tab_id": "5298"}}],
+    }
+    repaired = repair_agent_output(valid, output_format)
+    assert repaired.action[0].root.switch.tab_id == "5298"
+
+    # A uniquely-shaped flattened action is wrapped instead of discarded.
+    flattened = {"memory": "open the site", "url": "https://example.com/"}
+    repaired = repair_agent_output(flattened, output_format)
+    assert repaired.action[0].root.navigate.url == "https://example.com/"
+    assert repaired.memory == "open the site"
+
+    # A full flattened parameter object is also unambiguous and should not be
+    # thrown away just because it has several keys.
+    search_page = {
+        "memory": "find the heading",
+        "pattern": "Example Domain",
+        "regex": False,
+        "case_sensitive": True,
+        "context_chars": 100,
+        "css_scope": "h1",
+        "max_results": 10,
+    }
+    repaired = repair_agent_output(search_page, output_format)
+    assert repaired.action[0].root.search_page.pattern == "Example Domain"
+
+    # Missing flash-mode labels are filled, while a valid action is preserved.
+    missing_memory = {"action": [{"switch": {"tab_id": "5298"}}]}
+    repaired = repair_agent_output(missing_memory, output_format)
+    assert repaired.memory is None
+    assert repaired.action[0].root.switch.tab_id == "5298"
+
+    # tab_id could mean switch or close. When the action name is missing, prefer
+    # switching; never close a user's tab by guessing.
+    repaired = repair_agent_output({"memory": "tab", "tab_id": "5298"}, output_format)
+    assert repaired.action[0].root.switch.tab_id == "5298"
+
+    # Other ambiguous flattened forms get their safe browser-use action.
+    repaired = repair_agent_output({"file_name": "notes.txt"}, output_format)
+    assert repaired.action[0].root.read_file.file_name == "notes.txt"
+    repaired = repair_agent_output({"index": 7}, output_format)
+    assert repaired.action[0].root.click.index == 7
+    repaired = repair_agent_output({"query": "example"}, output_format)
+    assert repaired.action[0].root.search.query == "example"
+
+    # browser-use removes screenshot when vision is disabled; the remaining
+    # file_name candidates must still resolve to the read-only action.
+    from browser_use.agent.views import AgentOutput
+    from browser_use.tools.service import Tools
+
+    no_screenshot = AgentOutput.type_with_custom_actions_flash_mode(
+        Tools(exclude_actions=["screenshot"]).registry.create_action_model()
+    )
+    repaired = repair_agent_output({"file_name": "notes.txt"}, no_screenshot)
+    assert repaired.action[0].root.read_file.file_name == "notes.txt"
+
+    # Parameters that do not fit one action are never guessed.
+    with pytest.raises(ValueError):
+        repair_agent_output({"tab_id": "5298", "url": "https://example.com/"}, output_format)
+
+
+def test_deepseek_adapter_retries_malformed_tool_call_with_a_correction(
+    tmp_path: Path,
+):
+    from types import SimpleNamespace
+
+    from browser_use.llm.messages import SystemMessage, UserMessage
+
+    from app.deepseek_llm import RepairingChatDeepSeek
+
+    output_format = _browser_use_output_format()
+    requests: list[dict[str, Any]] = []
+
+    async def create(**kwargs: Any) -> Any:
+        requests.append(kwargs)
+        if len(requests) == 1:
+            arguments = '{"memory": "switch", "tab_id": "5298", "index": 1}'
+        elif len(requests) == 2:
+            arguments = '{"memory": "switch", "action": [{"switch": {"tab_id": "5298"}}]}'
+        else:
+            arguments = '{"memory": "switch", "action": [{"switch": {"tab_id": "5298"}}]}'
+        message = SimpleNamespace(
+            content=None,
+            tool_calls=[
+                SimpleNamespace(
+                    function=SimpleNamespace(name="AgentOutput", arguments=arguments)
+                )
+            ],
+        )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message)],
+            usage=None,
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    model = RepairingChatDeepSeek(model="deepseek-flash", api_key="sk-test")
+    model._client = lambda: client  # type: ignore[method-assign]
+
+    result = asyncio.run(
+        model.ainvoke(
+            [SystemMessage(content="system"), UserMessage(content="switch to Upwork")],
+            output_format=output_format,
+        )
+    )
+
+    assert len(requests) == 2
+    assert result.completion.action[0].root.switch.tab_id == "5298"
+    correction = requests[1]["messages"][-1]
+    assert correction["role"] == "user"
+    assert "tab_id" in correction["content"]
+    assert '"action"' in correction["content"]
+
+
 def test_extract_python_code_strips_deepseek_dsml():
     text = (
         "```python\n"
@@ -479,7 +642,9 @@ def test_browser_engine_selection(tmp_path: Path):
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 status = await client.get("/v1/browser", headers=AUTH)
                 data = status.json()
-                assert data["engine"] == "chromium"
+                available = {engine["id"]: engine["available"] for engine in data["engines"]}
+                expected_engine = "chrome" if available.get("chrome") else "chromium"
+                assert data["engine"] == expected_engine
                 assert {"chromium", "chrome", "msedge", "firefox", "webkit"} <= {
                     engine["id"] for engine in data["engines"]
                 }
@@ -506,6 +671,93 @@ def test_browser_engine_selection(tmp_path: Path):
                 )
                 assert selected.status_code == 200, selected.text
                 assert selected.json()["engine"] == "chromium"
+
+    asyncio.run(scenario())
+
+
+def test_managed_browser_launches_as_normal_chrome(tmp_path: Path):
+    async def scenario() -> None:
+        app = create_app(_settings(tmp_path))
+        async with app.router.lifespan_context(app):
+            browser_service = app.state.browser
+            await browser_service.start_browser()
+            browser = browser_service._browser
+            assert browser is not None
+            process = browser._managed_process
+            assert process is not None
+            args = [str(arg) for arg in process.args]
+            debug_ports = [
+                arg for arg in args if arg.startswith("--remote-debugging-port=")
+            ]
+            assert len(debug_ports) == 1
+            assert debug_ports[0] != "--remote-debugging-port=0"
+            assert "--enable-automation" not in args
+            assert f"--user-data-dir={browser._profile_dir()}" in args
+            page = await browser.agent_page()
+            assert await page.evaluate("navigator.webdriver") is False
+            assert browser._cdp_url is not None
+            await browser_service.stop()
+            assert process.poll() is not None
+
+    asyncio.run(scenario())
+
+
+def test_default_engine_preserves_an_existing_chromium_profile(tmp_path: Path):
+    settings = _settings(tmp_path)
+    assert read_selected_engine(settings) == "chrome"
+    chromium_profile = settings.data_dir / "browser-use-user-data-dir-profile"
+    chromium_profile.mkdir(parents=True)
+    assert read_selected_engine(settings) == "chromium"
+    chrome_profile = settings.data_dir / "browser-use-user-data-dir-profile-chrome"
+    chrome_profile.mkdir()
+    assert read_selected_engine(settings) == "chrome"
+    (settings.data_dir / "browser-engine.txt").write_text("webkit\n", encoding="utf-8")
+    assert read_selected_engine(settings) == "webkit"
+
+
+def test_managed_browser_persists_login_cookies(tmp_path: Path, site_url: str):
+    async def scenario() -> None:
+        settings = _settings(tmp_path)
+        first = BrowserService(settings)
+        try:
+            await first.start()
+            await first.start_browser()
+            browser = first._browser
+            assert browser is not None
+            await first.run_command(
+                GotoCommand(command="goto", url=site_url, wait_until="domcontentloaded")
+            )
+            page = await browser.agent_page()
+            await page.context.add_cookies(
+                [
+                    {
+                        "name": "login_probe",
+                        "value": "kept",
+                        "url": site_url,
+                        "expires": 4102444800,
+                    }
+                ]
+            )
+        finally:
+            await first.stop()
+
+        second = BrowserService(settings)
+        try:
+            await second.start()
+            await second.start_browser()
+            browser = second._browser
+            assert browser is not None
+            await second.run_command(
+                GotoCommand(command="goto", url=site_url, wait_until="domcontentloaded")
+            )
+            page = await browser.agent_page()
+            cookies = await page.context.cookies([site_url])
+            assert any(
+                cookie["name"] == "login_probe" and cookie["value"] == "kept"
+                for cookie in cookies
+            )
+        finally:
+            await second.stop()
 
     asyncio.run(scenario())
 
@@ -717,17 +969,36 @@ def test_connector_guide_and_scripts(tmp_path: Path):
                 assert "/scripts/connect.sh" in page
                 assert "/scripts/connect.ps1" in page
                 assert guide_password in page
+                assert "Use this computer as the network proxy" in page
+                assert "mode=proxy" in page
+                assert "SOCKS5" in page
 
                 shell = await client.get("/scripts/connect.sh")
                 assert shell.status_code == 200
                 assert "__APP_URL__" not in shell.text
+                assert "__MODE__" not in shell.text
                 assert "http://test" in shell.text
                 assert "/scripts/connect.py" in shell.text
+                assert "MODE=browser" in shell.text
+
+                proxy_shell = await client.get("/scripts/connect.sh?mode=proxy")
+                assert proxy_shell.status_code == 200
+                assert "MODE=proxy" in proxy_shell.text
+                assert '--mode "$MODE"' in proxy_shell.text
+                invalid_shell = await client.get("/scripts/connect.sh?mode=netscape")
+                assert invalid_shell.status_code == 400
 
                 powershell = await client.get("/scripts/connect.ps1")
                 assert powershell.status_code == 200
                 assert "__APP_URL__" not in powershell.text
+                assert "__MODE__" not in powershell.text
                 assert "$AppUrl = 'http://test'" in powershell.text
+                assert '$Mode = "browser"' in powershell.text
+
+                proxy_powershell = await client.get("/scripts/connect.ps1?mode=proxy")
+                assert proxy_powershell.status_code == 200
+                assert '$Mode = "proxy"' in proxy_powershell.text
+                assert "--mode $Mode" in proxy_powershell.text
 
                 python_client = await client.get("/scripts/connect.py")
                 assert python_client.status_code == 200
@@ -896,6 +1167,192 @@ def test_reverse_connector_attaches_local_browser(tmp_path: Path, site_url: str)
             server.should_exit = True
             try:
                 await asyncio.wait_for(server_task, timeout=20)
+            except asyncio.TimeoutError:
+                server_task.cancel()
+                await asyncio.gather(server_task, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+def test_reverse_connector_proxy_mode_routes_traffic(tmp_path: Path, site_url: str):
+    import uvicorn
+
+    connector_token = "connector-token-" + "r" * 24
+
+    async def scenario() -> None:
+        app_port = _free_tcp_port()
+        bridge_port = _free_tcp_port()
+        proxy_port = _free_tcp_port()
+        settings = _settings(
+            tmp_path,
+            connect_token=connector_token,
+            connect_password="guide-password-123",
+            connect_port=bridge_port,
+            connect_proxy_port=proxy_port,
+            browser_headless=True,
+        )
+        app = create_app(settings)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=app_port,
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        server_task = asyncio.create_task(server.serve())
+        connector: subprocess.Popen[bytes] | None = None
+        log_path = tmp_path / "proxy-connector.log"
+        base_url = f"http://127.0.0.1:{app_port}"
+        try:
+            async with httpx.AsyncClient(
+                base_url=base_url, trust_env=False, timeout=10
+            ) as client:
+                for _ in range(100):
+                    try:
+                        health = await client.get("/healthz")
+                        if health.status_code == 200:
+                            break
+                    except Exception:
+                        pass
+                    await asyncio.sleep(0.1)
+                else:
+                    raise AssertionError("The test app server did not become ready.")
+
+                # Begin in external-browser mode, like a deployment that was
+                # using its computer's browser before switching it to a proxy.
+                external = await client.put(
+                    "/v1/browser/connection",
+                    headers=AUTH,
+                    json={"mode": "external", "cdp_url": "http://127.0.0.1:9"},
+                )
+                assert external.status_code == 200, external.text
+
+                script = (
+                    Path(__file__).resolve().parents[1]
+                    / "src"
+                    / "app"
+                    / "static"
+                    / "scripts"
+                    / "connect.py"
+                )
+                env = os.environ.copy()
+                env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
+                with log_path.open("wb") as log:
+                    connector = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(script),
+                            "--app-url",
+                            base_url,
+                            "--token",
+                            connector_token,
+                            "--mode",
+                            "proxy",
+                        ],
+                        env=env,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+
+                deadline = time.monotonic() + 60
+                status: dict[str, Any] = {}
+                while time.monotonic() < deadline:
+                    response = await client.get("/v1/browser", headers=AUTH)
+                    assert response.status_code == 200, response.text
+                    status = response.json()
+                    connection = status.get("connection") or {}
+                    connector_status = connection.get("connector") or {}
+                    if (
+                        status.get("browser_running") is True
+                        and connection.get("mode") == "managed"
+                        and connector_status.get("control_connected") is True
+                        and connector_status.get("mode") == "proxy"
+                        and connector_status.get("proxy_running") is True
+                    ):
+                        break
+                    if connector.poll() is not None:
+                        break
+                    await asyncio.sleep(0.2)
+                else:
+                    status = {}
+                if not (status.get("browser_running") is True):
+                    output = log_path.read_text(encoding="utf-8", errors="replace")
+                    raise AssertionError(
+                        "The proxy connector did not start the managed browser.\n"
+                        f"status={status!r}\nconnector output:\n{output[-4000:]}"
+                    )
+                connector_status = (status.get("connection") or {}).get("connector") or {}
+                assert connector_status.get("proxy_port") == proxy_port
+                browser = app.state.browser._browser
+                assert browser is not None
+                launch_args = [str(arg) for arg in browser._managed_process.args]
+                assert f"--proxy-server=socks5://127.0.0.1:{proxy_port}" in launch_args
+                assert "--proxy-bypass-list=<-loopback>" in launch_args
+                assert "--disable-quic" in launch_args
+
+                goto = await client.post(
+                    "/v1/browser/commands",
+                    headers=AUTH,
+                    json={"command": "goto", "url": site_url, "wait_until": "load"},
+                )
+                assert goto.status_code == 200, goto.text
+                assert goto.json()["page"]["title"] == "PW Test Page"
+
+                parsed = urlsplit(site_url)
+                target_host = parsed.hostname or "127.0.0.1"
+                target_port = parsed.port or 80
+                reader, writer = await asyncio.open_connection("127.0.0.1", proxy_port)
+                try:
+                    writer.write(b"\x05\x01\x00")
+                    await writer.drain()
+                    assert await reader.readexactly(2) == b"\x05\x00"
+                    host_bytes = target_host.encode("ascii")
+                    writer.write(
+                        b"\x05\x01\x00\x03"
+                        + bytes([len(host_bytes)])
+                        + host_bytes
+                        + target_port.to_bytes(2, "big")
+                    )
+                    await writer.drain()
+                    reply = await asyncio.wait_for(reader.readexactly(10), timeout=10)
+                    assert reply[0:2] == b"\x05\x00", reply
+                    writer.write(
+                        b"GET / HTTP/1.1\r\nHost: "
+                        + host_bytes
+                        + b"\r\nConnection: close\r\n\r\n"
+                    )
+                    await writer.drain()
+                    chunks: list[bytes] = []
+                    while True:
+                        chunk = await asyncio.wait_for(reader.read(65_536), timeout=10)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    assert b"Playwright Test Page" in b"".join(chunks)
+                finally:
+                    writer.close()
+                    with contextlib.suppress(Exception):
+                        await writer.wait_closed()
+        finally:
+            if connector is not None and connector.poll() is None:
+                try:
+                    os.killpg(os.getpgid(connector.pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    connector.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(os.getpgid(connector.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    connector.wait(timeout=5)
+            server.should_exit = True
+            try:
+                await asyncio.wait_for(server_task, timeout=30)
             except asyncio.TimeoutError:
                 server_task.cancel()
                 await asyncio.gather(server_task, return_exceptions=True)

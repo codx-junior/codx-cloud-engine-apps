@@ -200,6 +200,7 @@
       <h2>Browser connection</h2>
       <p class="hint">Use the browser already running on your computer instead of launching a new cloud browser. Start Chrome with remote debugging, then let this app reach it directly through a VPN, an existing tunnel, or an SSH port-forward that this app opens to your computer. The app controls the existing tabs and profile and does not close your browser when it disconnects.</p>
       <p class="hint">Behind NAT or a provider firewall? Open the <a href="/connect" target="_blank" rel="noopener">Connection guide</a> and run its one-line connector from your computer. The connector reaches this app over outbound HTTPS and works without a public IP or inbound port. It can also start a local Chromium with its own profile.</p>
+      <p class="hint">To keep using the app's cloud browser but send its traffic through your own internet connection, run the proxy-mode connector from the Connection guide. It needs only Python 3, not Chrome, and switches this app to its managed browser with a loopback SOCKS5 proxy.</p>
       <div class="statusline">
         <span id="connectionState" class="pill">not checked</span>
         <span id="connectionInfo" class="muted"></span>
@@ -509,18 +510,16 @@
         const suffix =
           engine.id === "external"
             ? " (connected)"
-            : engine.id === "chromium"
-              ? " (default)"
-              : engine.available
-                ? ""
-                : " (unavailable)";
+            : engine.available
+              ? ""
+              : " (unavailable)";
         const option = new Option(engine.label + suffix, engine.id);
         option.disabled = !engine.available || engine.id === "external";
         return option;
       }),
     );
     select.disabled = Boolean(data.browser_busy);
-    select.value = data.engine || "chromium";
+    select.value = data.engine || "chrome";
     $("applyBrowserEngine").disabled = select.disabled || select.value === "external";
     if (select.value === "external") {
       $("browserEngineMessage").textContent =
@@ -554,7 +553,22 @@
     if (!connection) return;
     const ssh = connection.ssh_tunnel;
     const external = connection.mode === "external";
-    if (!external) {
+    const connector = connection.connector || {};
+    const proxyActive = connector.mode === "proxy" && connector.control_connected;
+    if (proxyActive && !external && connection.browser_running) {
+      setPill($("connectionState"), "managed cloud browser · proxy active", "ok");
+      $("connectionInfo").textContent =
+        "Traffic exits through your computer via SOCKS5 127.0.0.1:" +
+        (connector.proxy_port || "") + ".";
+    } else if (proxyActive && !external) {
+      setPill($("connectionState"), "managed cloud browser · proxy connected", "");
+      $("connectionInfo").textContent =
+        "The proxy is connected; start the cloud browser to route it through your computer.";
+    } else if (proxyActive && external) {
+      setPill($("connectionState"), "proxy connected · external browser active", "bad");
+      $("connectionInfo").textContent =
+        "The proxy bridge is connected, but this app is using an external browser.";
+    } else if (!external) {
       setPill($("connectionState"), "managed cloud browser", "");
       $("connectionInfo").textContent = "A browser launched by this app on the KDE desktop.";
     } else if (ssh && ssh.error) {

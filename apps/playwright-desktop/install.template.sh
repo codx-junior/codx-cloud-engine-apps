@@ -71,6 +71,15 @@ if ! [[ "$CONNECT_PORT" =~ ^[0-9]+$ ]] || [ "$CONNECT_PORT" -lt 1024 ] || [ "$CO
   echo "CONNECT_PORT must be a TCP port between 1024 and 65535." >&2
   exit 1
 fi
+CONNECT_PROXY_PORT="${CONNECT_PROXY_PORT:-9334}"
+if ! [[ "$CONNECT_PROXY_PORT" =~ ^[0-9]+$ ]] || [ "$CONNECT_PROXY_PORT" -lt 1024 ] || [ "$CONNECT_PROXY_PORT" -gt 65535 ]; then
+  echo "CONNECT_PROXY_PORT must be a TCP port between 1024 and 65535." >&2
+  exit 1
+fi
+if [ "$CONNECT_PROXY_PORT" = "$CONNECT_PORT" ]; then
+  echo "CONNECT_PROXY_PORT must differ from CONNECT_PORT." >&2
+  exit 1
+fi
 VNC_USAGE="disabled (no VNC authentication)"
 if [ "$VNC_AUTH_DISABLED" -eq 0 ]; then
   VNC_USAGE="$VNC_PASSWORD"
@@ -205,6 +214,7 @@ escape_env_value() {
   printf 'CONNECT_TOKEN="%s"\n' "$(escape_env_value "$CONNECT_TOKEN")"
   printf 'CONNECT_PASSWORD="%s"\n' "$(escape_env_value "$CONNECT_PASSWORD")"
   printf 'CONNECT_PORT="%s"\n' "$(escape_env_value "$CONNECT_PORT")"
+  printf 'CONNECT_PROXY_PORT="%s"\n' "$(escape_env_value "$CONNECT_PROXY_PORT")"
   printf 'CONNECT_ENABLED="%s"\n' "$(escape_env_value "${CONNECT_ENABLED:-true}")"
   printf 'DATA_DIR="%s"\n' "$(escape_env_value "$DATA_DIR")"
   printf 'TESTS_DIR="%s"\n' "$(escape_env_value "$TESTS_DIR")"
@@ -724,7 +734,9 @@ Connection guide password: $CONNECT_PASSWORD
 Connector token: $CONNECT_TOKEN
 Connect (Linux/macOS/ChromeOS/Termux): curl -fsSL https://$CJ_HOSTNAME/scripts/connect.sh | sh -
 Connect (Windows PowerShell): irm https://$CJ_HOSTNAME/scripts/connect.ps1 | iex
-Connector bridge: 127.0.0.1:$CONNECT_PORT on this server (outbound WebSocket connector)
+Connect as proxy (Linux/macOS/ChromeOS/Termux): curl -fsSL "https://$CJ_HOSTNAME/scripts/connect.sh?mode=proxy" | sh -
+Connect as proxy (Windows PowerShell): irm "https://$CJ_HOSTNAME/scripts/connect.ps1?mode=proxy" | iex
+Connector bridge: 127.0.0.1:$CONNECT_PORT (browser CDP) and 127.0.0.1:$CONNECT_PROXY_PORT (SOCKS5 proxy) on this server
 API token: $API_TOKEN
 API docs: https://$CJ_HOSTNAME/docs
 LLM guide: https://$CJ_HOSTNAME/llms.txt

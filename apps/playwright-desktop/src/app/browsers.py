@@ -7,7 +7,11 @@ from typing import Any
 
 from .config import Settings
 
-DEFAULT_BROWSER_ENGINE = "chromium"
+# Real Google Chrome, launched as an ordinary profile with remote debugging, is
+# the least likely Chromium-family browser to be challenged by Cloudflare and
+# similar bot-protection systems.  BrowserService falls back to the Playwright
+# Chromium build when Chrome is not installed.
+DEFAULT_BROWSER_ENGINE = "chrome"
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,22 @@ def get_engine(engine_id: str) -> BrowserEngine:
     return engine
 
 
+def channel_executable(engine: BrowserEngine) -> str | None:
+    """Return the installed executable for a Chrome/Edge channel, if any."""
+
+    if engine.channel not in _CHANNEL_PATHS:
+        return None
+    executable = shutil.which(engine.channel) or shutil.which(
+        "google-chrome-stable" if engine.channel == "chrome" else "microsoft-edge-stable"
+    )
+    if executable:
+        return executable
+    for path in _CHANNEL_PATHS[engine.channel]:
+        if Path(path).is_file():
+            return path
+    return None
+
+
 def engine_available(engine: BrowserEngine, runtime: Any) -> bool:
     if engine.id == "chromium":
         try:
@@ -90,12 +110,7 @@ def engine_available(engine: BrowserEngine, runtime: Any) -> bool:
         except Exception:
             return False
     if engine.channel in {"chrome", "msedge"}:
-        executable = shutil.which(engine.channel) or shutil.which(
-            "google-chrome-stable" if engine.channel == "chrome" else "microsoft-edge-stable"
-        )
-        if executable:
-            return True
-        return any(Path(path).is_file() for path in _CHANNEL_PATHS[engine.channel])
+        return channel_executable(engine) is not None
     return False
 
 
@@ -113,8 +128,18 @@ def read_selected_engine(settings: Settings) -> str:
     try:
         selected = path.read_text(encoding="utf-8").strip()
     except OSError:
-        return DEFAULT_BROWSER_ENGINE
-    return selected if selected in SUPPORTED_ENGINES else DEFAULT_BROWSER_ENGINE
+        selected = ""
+    if selected in SUPPORTED_ENGINES:
+        return selected
+    if DEFAULT_BROWSER_ENGINE == "chrome":
+        # An install that already has a Chromium profile but never selected an
+        # engine keeps using that profile so existing logins are not silently
+        # abandoned by the new Chrome default.
+        chromium_profile = settings.data_dir / SUPPORTED_ENGINES["chromium"].profile_dir
+        chrome_profile = settings.data_dir / SUPPORTED_ENGINES["chrome"].profile_dir
+        if chromium_profile.exists() and not chrome_profile.exists():
+            return "chromium"
+    return DEFAULT_BROWSER_ENGINE
 
 
 def write_selected_engine(settings: Settings, engine_id: str) -> None:

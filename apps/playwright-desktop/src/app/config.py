@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     connect_token: SecretStr | None = None
     connect_password: SecretStr | None = None
     connect_port: int = Field(default=9333, ge=1_024, le=65_535)
+    # Reverse SOCKS5 bridge used by the proxy-only connector mode, so the
+    # managed browser can exit through the user's computer.
+    connect_proxy_port: int = Field(default=9334, ge=1_024, le=65_535)
     connect_max_streams: int = Field(default=64, ge=1, le=512)
     # Optional current VNC password, supplied by the installer and updated by
     # PUT /v1/desktop/vnc. It is only shown on the password-protected /connect

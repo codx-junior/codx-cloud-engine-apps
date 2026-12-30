@@ -37,9 +37,9 @@ def resolved_provider(settings: Settings) -> tuple[str, str, str, str]:
 def make_browser_use_llm(settings: Settings) -> Any:
     provider, base_url, api_key, model = resolved_provider(settings)
     if provider == "deepseek":
-        from browser_use.llm.deepseek.chat import ChatDeepSeek
+        from .deepseek_llm import RepairingChatDeepSeek
 
-        return ChatDeepSeek(
+        return RepairingChatDeepSeek(
             model=model,
             api_key=api_key,
             base_url=base_url,

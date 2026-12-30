@@ -1,10 +1,10 @@
 {
   "format": 1,
   "id": "playwright-desktop",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "name": "Playwright Desktop",
   "category": "Dev",
-  "description": "A persistent Debian KDE desktop with Playwright, a visible browser, page watchers, AI browser agent and generated tests. Choose Chromium, Chrome, Edge, Firefox or WebKit; attach your own Chrome over CDP, SSH, VPN or the NAT-friendly reverse connector; run concurrent tab tasks; share sessions over noVNC; isolated test runs.",
+  "description": "A persistent Debian KDE desktop with Playwright, a visible browser, page watchers, AI browser agent and generated tests. Choose Chrome (default), Chromium, Edge, Firefox or WebKit; Chrome-family browsers run as normal profiles with remote debugging to reduce bot-protection false positives. Attach your own Chrome over CDP, SSH, VPN or the connector, or use proxy mode to route the cloud browser through your computer's network; run concurrent tab tasks; share sessions over noVNC; isolated tests.",
   "image": "debian-12",
   "port": 80,
   "defaults": {
@@ -27,7 +27,8 @@
     "cdp",
     "ssh",
     "vpn",
-    "connector"
+    "connector",
+    "proxy"
   ],
   "env": {
     "AI_BASE_URL": {
@@ -74,7 +75,7 @@
       "secret": false
     },
     "CONNECT_TOKEN": {
-      "description": "Optional hidden token for the outbound browser connector. Leave blank to generate one at install time. It can open the browser bridge only; it is not an API token. Shown on the password-protected /connect guide and in the usage output.",
+      "description": "Optional hidden token for the outbound browser connector. Leave blank to generate one at install time. It can open the browser or proxy bridge only; it is not an API token. Shown on the password-protected /connect guide and in the usage output.",
       "required": false,
       "secret": true
     },
@@ -84,13 +85,19 @@
       "secret": true
     },
     "CONNECT_PORT": {
-      "description": "Loopback port on the app server used by the browser connector bridge. Default 9333.",
+      "description": "Loopback port on the app server used by the browser (CDP) connector bridge. Default 9333.",
       "default": "9333",
       "required": false,
       "secret": false
     },
+    "CONNECT_PROXY_PORT": {
+      "description": "Loopback port on the app server used by the proxy-mode SOCKS5 bridge. Default 9334.",
+      "default": "9334",
+      "required": false,
+      "secret": false
+    },
     "CONNECT_ENABLED": {
-      "description": "Set to false to disable the outbound browser connector and its /scripts/connect.* endpoints.",
+      "description": "Set to false to disable the outbound connector, its proxy mode and its /scripts/connect.* endpoints.",
       "default": "true",
       "required": false,
       "secret": false

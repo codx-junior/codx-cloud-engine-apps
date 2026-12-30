@@ -6,15 +6,23 @@ import logging
 import os
 import re
 import secrets
+import shutil
+import signal
+import socket
+import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+import psutil
 
 from .browsers import (
     SUPPORTED_ENGINES,
     BrowserEngine,
+    channel_executable,
     engine_available,
     engine_info,
     get_engine,
@@ -152,16 +160,21 @@ class PersistentBrowser:
         engine: BrowserEngine,
         *,
         cdp_url: str | None = None,
+        proxy_url: str = "",
     ) -> None:
         self.settings = settings
         self.runtime = runtime
         self.engine = engine
         self._external_url = cdp_url
+        # The SOCKS5 URL this profile was launched with.  BrowserService uses
+        # it to detect when a proxy connector has connected or gone away.
+        self.proxy_url = proxy_url
         self._session: Any = None
         self._pw_browser: Any = None
         self._context: Any = None
         self._cdp_url: str | None = None
         self._started = False
+        self._managed_process: subprocess.Popen[bytes] | None = None
         self._pages: dict[int, Any] = {}
         self._page_ids: dict[int, int] = {}
         self._next_page_id = 0
@@ -189,6 +202,8 @@ class PersistentBrowser:
     def alive(self) -> bool:
         if not self._started:
             return False
+        if self._managed_process is not None and self._managed_process.poll() is not None:
+            return False
         try:
             if self._external_url:
                 return bool(self._pw_browser and self._pw_browser.is_connected())
@@ -201,17 +216,78 @@ class PersistentBrowser:
         except Exception:
             return False
 
-    def _launch_args(self) -> list[str]:
-        args = [
-            "--disable-dev-shm-usage",
+    def _managed_executable(self) -> str:
+        """Find the browser binary used for the direct (non-Playwright) launch."""
+
+        override = self.settings.browser_executable_path
+        if override:
+            if Path(override).is_file():
+                return override
+            found = shutil.which(override)
+            if found:
+                return found
+            raise RuntimeError(
+                f"BROWSER_EXECUTABLE_PATH points to {override!r}, which is not executable."
+            )
+        if self.engine.channel:
+            executable = channel_executable(self.engine)
+            if executable:
+                return executable
+            raise RuntimeError(
+                f"{self.engine.label} was selected but its executable was not found. "
+                "Install it or choose another browser engine."
+            )
+        return str(self.runtime.executable_path)
+
+    def _managed_launch_command(self, executable: str, profile_dir: Path, port: int) -> list[str]:
+        """Build a normal-looking Chrome command line with a loopback debug port.
+
+        This is deliberately close to how a person starts Chrome by hand: a
+        regular profile, no Playwright automation switches and no
+        ``--enable-automation`` flag.  ``browser-use`` and Playwright attach to
+        the running browser over CDP afterwards.
+        """
+
+        command = [
+            executable,
+            # Use a real non-zero port.  Chrome 159 sets navigator.webdriver when
+            # the debug port is 0 (the value ChromeDriver uses), even without
+            # --enable-automation; a normal debug port keeps webdriver false.
+            f"--remote-debugging-port={port}",
+            "--remote-debugging-address=127.0.0.1",
+            f"--user-data-dir={profile_dir}",
             "--no-first-run",
             "--no-default-browser-check",
+            "--password-store=basic",
+            "--disable-dev-shm-usage",
             "--window-position=0,0",
             "--window-size=1580,840",
         ]
+        if self.proxy_url:
+            command.extend(
+                [
+                    f"--proxy-server={self.proxy_url}",
+                    # Send even loopback targets through the connector, so every
+                    # browser request uses the customer's network and no local
+                    # service is reachable by accident.
+                    "--proxy-bypass-list=<-loopback>",
+                    # The reverse proxy bridge carries TCP; avoid QUIC/UDP
+                    # attempts that would otherwise bypass or fail through it.
+                    "--disable-quic",
+                ]
+            )
+        if self.settings.browser_headless:
+            command.append("--headless=new")
         if self.settings.browser_no_sandbox:
-            args.extend(["--no-sandbox", "--disable-setuid-sandbox"])
-        return args
+            command.extend(["--no-sandbox", "--disable-setuid-sandbox"])
+        command.append("about:blank")
+        return command
+
+    @staticmethod
+    def _free_local_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            return int(sock.getsockname()[1])
 
     def _profile_dir(self) -> Path:
         data_dir: Path = self.settings.data_dir
@@ -244,6 +320,7 @@ class PersistentBrowser:
                         downloads_path=downloads_dir,
                         accept_downloads=True,
                         no_viewport=True,
+                        proxy={"server": self.proxy_url} if self.proxy_url else None,
                     ),
                     timeout=self.settings.browser_start_timeout_seconds,
                 )
@@ -259,49 +336,81 @@ class PersistentBrowser:
             )
             return
 
-        from browser_use import BrowserProfile, BrowserSession
+        await self._start_managed(profile_dir)
 
-        profile_kwargs: dict[str, Any] = dict(
-            headless=self.settings.browser_headless,
-            user_data_dir=str(profile_dir),
-            downloads_path=str(downloads_dir),
-            keep_alive=True,
-            block_ip_addresses=False,
-            highlight_elements=False,
-            enable_default_extensions=False,
-            args=self._launch_args(),
-        )
-        if self.engine.channel:
-            profile_kwargs["channel"] = self.engine.channel
-        else:
-            profile_kwargs["executable_path"] = self.runtime.executable_path
-        profile = BrowserProfile(**profile_kwargs)
-        session = BrowserSession(browser_profile=profile)
+    async def _start_managed(self, profile_dir: Path) -> None:
+        """Launch Chrome directly and attach over CDP.
+
+        Playwright's own launcher adds automation switches and a debug pipe that
+        some bot-protection systems flag.  Launching the installed Chrome binary
+        ourselves, exactly as the reverse connector does on the user's computer,
+        keeps the visible desktop browser closer to a normal profile.  The app
+        still controls it through browser-use and Playwright over CDP.
+        """
+
+        executable = self._managed_executable()
+        await asyncio.to_thread(self._end_profile_processes, profile_dir)
+        log_path = self.settings.data_dir / "browser-launch.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        port = self._free_local_port()
+        command = self._managed_launch_command(executable, profile_dir, port)
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=log,
+                start_new_session=True,
+            )
+        self._managed_process = process
         try:
-            await asyncio.wait_for(session.start(), timeout=self.settings.browser_start_timeout_seconds)
-            self._session = session
-            self._cdp_url = session.cdp_url
-            self._pw_browser = await self.runtime.chromium.connect_over_cdp(self._cdp_url, timeout=30_000)
+            cdp_url = await self._wait_for_managed_cdp(
+                process, f"http://127.0.0.1:{port}", log_path
+            )
+            await self._attach_cdp(cdp_url, keep_alive=True)
         except Exception:
-            with contextlib.suppress(Exception):
-                await session.kill()
-            self._session = None
-            self._pw_browser = None
+            self._managed_process = None
+            await asyncio.to_thread(self._terminate_process, process)
             raise
         self._started = True
         self._refresh_pages()
-        logger.info("%s persistent browser started (%s pages)", self.engine.label, len(self._pages))
+        logger.info(
+            "Started %s directly with a normal profile and remote debugging (%s pages)",
+            self.engine.label,
+            len(self._pages),
+        )
 
-    async def _start_external(self) -> None:
-        """Attach to a browser we do not own (the user's own Chrome over a tunnel).
+    async def _wait_for_managed_cdp(
+        self, process: subprocess.Popen[bytes], url: str, log_path: Path
+    ) -> str:
+        deadline = asyncio.get_running_loop().time() + self.settings.browser_start_timeout_seconds
+        while asyncio.get_running_loop().time() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(
+                    f"{self.engine.label} exited before opening its debug port. "
+                    f"See {log_path}."
+                )
+            if self._cdp_http_ready(url):
+                return url
+            await asyncio.sleep(0.2)
+        raise RuntimeError(
+            f"{self.engine.label} did not expose its debug port within "
+            f"{self.settings.browser_start_timeout_seconds:g} seconds. See {log_path}."
+        )
 
-        The app drives the existing tabs and profile through CDP. It must never
-        shut that browser down when the connection is closed.
-        """
+    @staticmethod
+    def _cdp_http_ready(url: str) -> bool:
+        try:
+            with urlopen(f"{url}/json/version", timeout=0.5) as response:
+                return response.status == 200
+        except Exception:
+            return False
+
+    async def _attach_cdp(self, url: str, *, keep_alive: bool) -> None:
+        """Attach browser-use and Playwright to an already-running browser."""
 
         from browser_use import BrowserProfile, BrowserSession
 
-        url = str(self._external_url or "")
         downloads_dir = self.settings.data_dir / "downloads"
         downloads_dir.mkdir(parents=True, exist_ok=True)
         session: Any = None
@@ -313,7 +422,7 @@ class PersistentBrowser:
             )
             profile = BrowserProfile(
                 cdp_url=url,
-                keep_alive=False,
+                keep_alive=keep_alive,
                 downloads_path=str(downloads_dir),
                 highlight_elements=False,
                 enable_default_extensions=False,
@@ -335,6 +444,16 @@ class PersistentBrowser:
         self._pw_browser = pw_browser
         self._session = session
         self._cdp_url = url
+
+    async def _start_external(self) -> None:
+        """Attach to a browser we do not own (the user's own Chrome over a tunnel).
+
+        The app drives the existing tabs and profile through CDP. It must never
+        shut that browser down when the connection is closed.
+        """
+
+        url = str(self._external_url or "")
+        await self._attach_cdp(url, keep_alive=False)
         self._started = True
         self._refresh_pages()
         logger.info(
@@ -349,10 +468,25 @@ class PersistentBrowser:
         session, self._session = self._session, None
         pw_browser, self._pw_browser = self._pw_browser, None
         context, self._context = self._context, None
-        external = bool(self._external_url)
-        if session is not None:
+        managed_process, self._managed_process = self._managed_process, None
+        attached = bool(self._cdp_url)
+        graceful_close = False
+        if managed_process is not None:
+            # Detach browser-use before Chrome starts going away, otherwise its
+            # target watchdogs log errors for every closing tab. Then ask Chrome
+            # to close through CDP: SIGTERM alone makes Chrome exit without
+            # flushing its cookie database, while Browser.close shuts it down
+            # normally so persistent login cookies survive for the next start.
+            if session is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(session.stop(), timeout=10.0)
+                session = None
+            if pw_browser is not None:
+                await self._close_browser_gracefully(pw_browser)
+                graceful_close = True
+        elif session is not None:
             with contextlib.suppress(Exception):
-                if external:
+                if attached:
                     await session.stop()
                 else:
                     await session.kill()
@@ -362,10 +496,94 @@ class PersistentBrowser:
         if pw_browser is not None:
             with contextlib.suppress(Exception):
                 await pw_browser.close()
+        if managed_process is not None:
+            if graceful_close:
+                await asyncio.to_thread(self._wait_for_exit, managed_process, 10.0)
+            await asyncio.to_thread(self._terminate_process, managed_process)
         self._pages.clear()
         self._page_ids.clear()
         self._active_page_id = None
         self._cdp_url = None
+
+    @staticmethod
+    async def _close_browser_gracefully(browser: Any) -> None:
+        try:
+            cdp = await asyncio.wait_for(browser.new_browser_cdp_session(), timeout=5.0)
+            await asyncio.wait_for(cdp.send("Browser.close"), timeout=5.0)
+        except Exception:
+            logger.debug("could not close the managed browser gracefully", exc_info=True)
+
+    @staticmethod
+    def _wait_for_exit(process: subprocess.Popen[bytes], timeout: float) -> bool:
+        try:
+            process.wait(timeout=timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+    @staticmethod
+    def _terminate_process(process: subprocess.Popen[bytes], timeout: float = 10.0) -> None:
+        """Stop a browser process and its process group without touching other apps."""
+
+        if process.poll() is not None:
+            return
+        try:
+            if os.name != "nt":
+                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+            else:
+                process.terminate()
+        except (ProcessLookupError, PermissionError, OSError):
+            with contextlib.suppress(Exception):
+                process.terminate()
+        try:
+            process.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            if os.name != "nt":
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            else:
+                process.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            with contextlib.suppress(Exception):
+                process.kill()
+        with contextlib.suppress(Exception):
+            process.wait(timeout=2)
+
+    @staticmethod
+    def _end_profile_processes(profile_dir: Path) -> None:
+        """Stop a browser left over from a previous API process using the same profile."""
+
+        marker = str(profile_dir)
+        current = os.getpid()
+        stale: list[psutil.Process] = []
+        for process in psutil.process_iter(["pid", "cmdline"]):
+            try:
+                if process.info["pid"] == current:
+                    continue
+                command = process.info.get("cmdline") or []
+                if marker in command or f"--user-data-dir={marker}" in command:
+                    stale.append(process)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        if not stale:
+            return
+        for process in stale:
+            with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+                process.terminate()
+        _, alive = psutil.wait_procs(stale, timeout=5)
+        for process in alive:
+            with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+                process.kill()
+        if alive:
+            with contextlib.suppress(Exception):
+                psutil.wait_procs(alive, timeout=2)
+        logger.warning(
+            "Terminated %s stale browser process(es) using profile %s",
+            len(stale),
+            profile_dir,
+        )
 
     # ------------------------------------------------------------------
     # Pages
@@ -843,6 +1061,10 @@ class BrowserService:
         self._tunnel: SshTunnel | None = None
         self._tunnel_key: tuple[Any, ...] | None = None
         self._connector: Any = None
+        # Runtime-only SOCKS5 URL provided by a connected proxy-mode reverse
+        # connector. It is not persisted, so an app restart falls back to a
+        # direct browser launch.
+        self._proxy_url: str = ""
         self._lock = asyncio.Lock()
         self.active_agent_tasks: set[str] = set()
         self._page_locks: dict[int, asyncio.Lock] = {}
@@ -958,13 +1180,19 @@ class BrowserService:
         return effective_cdp_url(connection)
 
     async def _ensure_browser_locked(self) -> PersistentBrowser:
+        external = self._connection.mode == "external"
+        desired_proxy = "" if external else self._proxy_url
         browser = self._browser
         if browser is not None and browser.alive:
-            return browser
+            launched_proxy = getattr(browser, "proxy_url", "")
+            if launched_proxy == desired_proxy or self.active_agent_tasks:
+                return browser
+            # The proxy connector connected or disconnected while the browser
+            # was idle. Restart only when no other agent task is using it.
         if browser is not None:
             await self._close_browser_locked()
         cdp_url = None
-        if self._connection.mode == "external":
+        if external:
             cdp_url = await self._ensure_tunnel_locked()
             if not cdp_url:
                 raise AppError(
@@ -977,6 +1205,7 @@ class BrowserService:
             self.runtime,
             self._engine,
             cdp_url=cdp_url,
+            proxy_url=desired_proxy,
         )
         try:
             await browser.start()
@@ -1020,7 +1249,6 @@ class BrowserService:
             # browser-use controller for the visible tab so it rediscovers tabs
             # the user opened after the shared controller attached.
             await self._lock.acquire()
-            self.active_agent_tasks.add(task_id)
             session: Any = None
             try:
                 try:
@@ -1033,6 +1261,7 @@ class BrowserService:
                         f"The browser could not be started: {self._safe_error(exc)}",
                         status_code=502,
                     ) from None
+                self.active_agent_tasks.add(task_id)
                 selected_id: int | None = None
                 with contextlib.suppress(Exception):
                     selected_id = await browser.select_visible_page()
@@ -1219,6 +1448,91 @@ class BrowserService:
         if self._browser is None or not self._browser.alive:
             await self.start_browser()
         return self.connection_status()
+
+    async def activate_proxy(self, proxy_url: str) -> dict[str, Any]:
+        """Route the managed cloud browser through a connector SOCKS5 bridge."""
+
+        proxy_url = (proxy_url or "").strip()
+        if not proxy_url:
+            raise AppError(
+                "invalid_proxy",
+                "The proxy connector did not provide a SOCKS5 endpoint.",
+                status_code=409,
+            )
+        if self.active_agent_tasks or self._lock.locked():
+            raise conflict(
+                "task_busy",
+                "The browser is in use. Finish the current task and rerun the proxy connector.",
+            )
+        if self._connection.mode != "managed":
+            await self.update_connection(BrowserConnection(mode="managed"))
+        await self._set_proxy_and_restart(proxy_url)
+        return self.connection_status()
+
+    async def _set_proxy_and_restart(self, proxy_url: str) -> None:
+        if self._connection.mode != "managed":
+            raise AppError(
+                "browser_connection_invalid",
+                "A managed cloud browser is required to use the proxy connector.",
+                status_code=409,
+            )
+        if self.active_agent_tasks or self._lock.locked():
+            raise conflict(
+                "task_busy",
+                "The browser is in use. Finish the current task and rerun the proxy connector.",
+            )
+        if (
+            self._proxy_url == proxy_url
+            and self._browser is not None
+            and self._browser.alive
+            and getattr(self._browser, "proxy_url", "") == proxy_url
+        ):
+            return
+        await self._lock.acquire()
+        try:
+            if self.active_agent_tasks:
+                raise conflict(
+                    "task_busy",
+                    "The browser is in use. Finish the current task and rerun the proxy connector.",
+                )
+            previous = self._proxy_url
+            self._proxy_url = proxy_url
+            try:
+                await self._close_browser_locked()
+                await self._ensure_browser_locked()
+            except Exception:
+                self._proxy_url = previous
+                with contextlib.suppress(Exception):
+                    await self._close_browser_locked()
+                    await self._ensure_browser_locked()
+                raise
+        finally:
+            self._lock.release()
+
+    async def clear_proxy(self) -> None:
+        """Stop using a connector proxy; the browser restarts on its next use."""
+
+        if not self._proxy_url and (
+            self._browser is None or not getattr(self._browser, "proxy_url", "")
+        ):
+            return
+        self._proxy_url = ""
+        browser = self._browser
+        if browser is None or not browser.alive or not getattr(browser, "proxy_url", ""):
+            return
+        if self.active_agent_tasks or self._lock.locked():
+            # The next browser access notices the proxy mismatch and restarts
+            # the browser without it.
+            return
+        await self._lock.acquire()
+        try:
+            if self.active_agent_tasks:
+                return
+            browser = self._browser
+            if browser is not None and browser.alive and getattr(browser, "proxy_url", ""):
+                await self._close_browser_locked()
+        finally:
+            self._lock.release()
 
     async def change_engine(self, engine_id: str) -> None:
         requested = str(engine_id or "").strip().lower()

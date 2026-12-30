@@ -1,8 +1,10 @@
-# Playwright Desktop outbound browser connector for Windows PowerShell.
-# Usage: irm https://your-app/scripts/connect.ps1 | iex
+# Playwright Desktop outbound connector for Windows PowerShell.
+# Browser mode: irm https://your-app/scripts/connect.ps1 | iex
+# Proxy mode:   irm "https://your-app/scripts/connect.ps1?mode=proxy" | iex
 $ErrorActionPreference = "Stop"
 
 $AppUrl = __APP_URL__
+$Mode = "__MODE__"
 
 function Find-Python3 {
     $candidates = @(
@@ -43,7 +45,7 @@ try {
         Write-Host $_.Exception.Message
         return
     }
-    & $python.Path @($python.Prefix) $client --app-url $AppUrl
+    & $python.Path @($python.Prefix) $client --app-url $AppUrl --mode $Mode
 } finally {
     Remove-Item -Recurse -Force $tempDir -ErrorAction SilentlyContinue
 }

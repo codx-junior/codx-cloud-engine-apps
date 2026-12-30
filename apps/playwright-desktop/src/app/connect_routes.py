@@ -94,6 +94,7 @@ async def connect_guide(request: Request) -> Response:
             vnc_password=current_vnc_password(settings),
             vnc_auth_enabled=vnc_auth_enabled(settings),
             connect_port=settings.connect_port,
+            connect_proxy_port=settings.connect_proxy_port,
             connect_enabled=settings.connect_enabled,
         ),
         headers={"Cache-Control": "no-store"},
@@ -112,12 +113,23 @@ async def connect_python_script(request: Request) -> Response:
     )
 
 
+def _script_mode(request: Request) -> str:
+    mode = str(request.query_params.get("mode") or "browser").strip().lower()
+    return mode if mode in {"browser", "proxy"} else ""
+
+
 @router.get("/scripts/connect.sh", include_in_schema=False)
 async def connect_shell_script(request: Request) -> Response:
     if not request.app.state.settings.connect_enabled:
         return Response(status_code=404)
+    mode = _script_mode(request)
+    if not mode:
+        return Response(status_code=400, content="Unsupported connector mode.")
     template = (SCRIPTS_DIR / "connect.sh").read_text(encoding="utf-8")
-    rendered = template.replace("__APP_URL__", shlex.quote(_public_base(request)))
+    rendered = (
+        template.replace("__APP_URL__", shlex.quote(_public_base(request)))
+        .replace("__MODE__", mode)
+    )
     return Response(
         content=rendered,
         media_type="text/x-shellscript; charset=utf-8",
@@ -129,9 +141,12 @@ async def connect_shell_script(request: Request) -> Response:
 async def connect_powershell_script(request: Request) -> Response:
     if not request.app.state.settings.connect_enabled:
         return Response(status_code=404)
+    mode = _script_mode(request)
+    if not mode:
+        return Response(status_code=400, content="Unsupported connector mode.")
     template = (SCRIPTS_DIR / "connect.ps1").read_text(encoding="utf-8")
     base = "'" + _public_base(request).replace("'", "''") + "'"
-    rendered = template.replace("__APP_URL__", base)
+    rendered = template.replace("__APP_URL__", base).replace("__MODE__", mode)
     return Response(
         content=rendered,
         media_type="text/plain; charset=utf-8",
@@ -151,7 +166,13 @@ async def connect_control(websocket: WebSocket) -> None:
         "no",
         "off",
     }
-    await websocket.app.state.connector.connect_control(websocket, activate=activate)
+    mode = str(websocket.query_params.get("mode") or "browser").strip().lower()
+    if mode not in {"browser", "proxy"}:
+        await websocket.close(code=4400, reason="Invalid connector mode")
+        return
+    await websocket.app.state.connector.connect_control(
+        websocket, activate=activate, mode=mode
+    )
 
 
 @router.websocket("/v1/connect/stream/{stream_id}")

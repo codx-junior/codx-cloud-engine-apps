@@ -1,9 +1,11 @@
 #!/bin/sh
-# Playwright Desktop outbound browser connector.
-# Usage: curl -fsSL https://your-app/scripts/connect.sh | sh -
+# Playwright Desktop outbound connector.
+# Browser mode: curl -fsSL https://your-app/scripts/connect.sh | sh -
+# Proxy mode:   curl -fsSL "https://your-app/scripts/connect.sh?mode=proxy" | sh -
 set -eu
 
 APP_URL=__APP_URL__
+MODE=__MODE__
 
 PYTHON=""
 for candidate in python3 python; do
@@ -37,4 +39,4 @@ if ! curl -fsSL "$APP_URL/scripts/connect.py" -o "$TMP_DIR/connect.py"; then
   exit 1
 fi
 
-"$PYTHON" "$TMP_DIR/connect.py" --app-url "$APP_URL" "$@"
+"$PYTHON" "$TMP_DIR/connect.py" --app-url "$APP_URL" --mode "$MODE" "$@"
